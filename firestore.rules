@@ -1,0 +1,582 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — NTPS Study & Test Hub
+// ===============================================================
+//
+// Collection: users/{uid}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - uid: string (required, immutable, must equal path {uid} and request.auth.uid)
+//   - fullName: string (required, 0..120 chars; empty allowed before Google profile setup)
+//   - email: string (required, immutable for owner, <= 254 chars, valid email format)
+//   - profileImage: string | null (optional, http/https URL <= 2048 chars or empty/null)
+//   - createdAt: timestamp (required, immutable, must equal request.time on create)
+//   - lastLogin: timestamp (required, must equal request.time on create and owner update)
+//   - role: string (required, immutable for owner; MUST be 'student' on create;
+//                   enum ['student', 'teacher', 'admin']; only token admin may modify)
+//   - accountStatus: string (required, immutable for owner; MUST be 'active' on create;
+//                            enum ['active', 'suspended', 'disabled']; only token admin may modify)
+//   - grade: string | null (optional, 0..60 chars)
+//   - board: string | null (optional, 0..60 chars)
+//   - goal: string | null (optional, 0..300 chars)
+//   - profileCompleted: bool (required)
+//
+// Subcollection: users/{uid}/progress/{subjectId}
+// Document ID: Subject identifier (matches `subjectId` field)
+// Fields:
+//   - subjectId: string (required, 1..100 chars, must equal path {subjectId})
+//   - completedChapters: int (required, 0 <= value <= totalChapters)
+//   - totalChapters: int (required, 1 <= value <= 200)
+//   - lastTopic: string (required, 0..200 chars)
+//   - updatedAt: timestamp (required, must equal request.time)
+//
+// Subcollection: users/{uid}/notes/{noteId}
+// Document ID: Auto-generated note ID
+// Fields:
+//   - subjectId: string (required, 1..100 chars)
+//   - title: string (required, 1..200 chars)
+//   - content: string (required, 1..10000 chars)
+//   - createdAt: timestamp (required, immutable, must equal request.time on create)
+//   - updatedAt: timestamp (required, must equal request.time on create and update)
+//
+// Subcollection: users/{uid}/activity/{activityId}
+// Document ID: Auto-generated activity ID (immutable append-only log)
+// Fields:
+//   - type: string (required, 1..50 chars)
+//   - title: string (required, 1..200 chars)
+//   - subtitle: string (required, 0..500 chars)
+//   - subjectId: string | null (optional, 1..100 chars when non-null)
+//   - timestamp: timestamp (required, must equal request.time)
+//
+// Subcollection: users/{uid}/testAttempts/{attemptId}
+// Document ID: Auto-generated attempt ID (immutable record)
+// Fields:
+//   - testId: string (required, 1..128 chars)
+//   - title: string (required, 1..200 chars)
+//   - subjectId: string (required, 1..100 chars)
+//   - correctAnswers: int (required, 0 <= value <= totalQuestions)
+//   - totalQuestions: int (required, 0 <= value <= 500)
+//   - durationSeconds: int (required, 0 <= value <= 86400)
+//   - completedAt: timestamp (required, must equal request.time)
+//
+// Subcollection: users/{uid}/aiChats/{messageId}
+// Document ID: Auto-generated message ID (immutable messages, owner may delete to clear history)
+// Fields:
+//   - role: string (required, enum ['user', 'assistant'])
+//   - content: string (required, 1..12000 chars)
+//   - subjectId: string | null (optional, 1..100 chars when non-null)
+//   - createdAt: timestamp (required, must equal request.time)
+//
+// Collection: tests/{testId}
+// Read: authenticated users | Write: verified admin custom claim only
+// Fields:
+//   - title: string (required, 1..200 chars)
+//   - subjectId: string (required, 1..100 chars)
+//   - description: string (required, 0..2000 chars)
+//   - durationMinutes: int (required, 1..360)
+//   - totalMarks: int (required, 1..1000)
+//   - scheduledAt: timestamp (required)
+//   - difficulty: string (required, 1..50 chars)
+//   - questions: list (optional, <= 200 items, elements must be maps)
+//
+// Collection: announcements/{announcementId}
+// Read: authenticated users | Write: verified admin custom claim only
+// Fields:
+//   - title: string (required, 1..200 chars)
+//   - body: string (required, 1..5000 chars)
+//   - category: string (required, 1..60 chars)
+//   - publishedAt: timestamp (required)
+//   - isPinned: bool (optional)
+//
+// Collection: resources/{resourceId}
+// Read: authenticated users | Write: verified admin custom claim only
+// Fields:
+//   - title: string (required, 1..200 chars)
+//   - subtitle: string (required, 0..500 chars)
+//   - subjectId: string (required, 1..100 chars)
+//   - type: string (required, 1..60 chars)
+//   - durationLabel: string (required, 1..60 chars)
+//   - level: string (optional, 1..60 chars)
+//   - url: string | null (optional, http/https URL <= 2048 chars or empty/null)
+//   - summary: string | null (optional, 0..5000 chars)
+//
+// Collection: subjects/{subjectId}
+// Read: authenticated users | Write: verified admin custom claim only
+// Fields:
+//   - id: string (optional, 1..100 chars, matches {subjectId} if present)
+//   - name: string (required, 1..120 chars)
+//   - shortLabel: string (optional, 1..16 chars)
+//   - tagline: string (optional, 0..300 chars)
+//   - description: string (optional, 0..1000 chars)
+//   - icon: string (optional, 1..80 chars)
+//   - color: string (optional, 1..40 chars)
+//   - order: int (optional, 0..500)
+//   - totalChapters: int (optional, 1..200)
+//   - focusAreas: list (optional, <= 50 items)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from a signed-in Firebase Auth user.
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Strictly verify admin privileges via Firebase Auth custom claim.
+    // Never trust a mutable Firestore document field (e.g., users/{uid}.role).
+    function isAdmin() {
+      return isAuthenticated() &&
+             'admin' in request.auth.token &&
+             request.auth.token.admin == true;
+    }
+
+    // Check if the signed-in user owns the path scoped by {uid}.
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // Verify all required keys exist on a map.
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Enforce strict schema by allowing only declared keys.
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Verify specified fields did not change on update.
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Check string type and inclusive length bounds.
+    function isValidStringRange(value, minLen, maxLen) {
+      return value is string && value.size() >= minLen && value.size() <= maxLen;
+    }
+
+    // Check int type and inclusive numeric bounds.
+    function isValidIntRange(value, minVal, maxVal) {
+      return value is int && value >= minVal && value <= maxVal;
+    }
+
+    // Validate subject identifier strings.
+    function isValidSubjectId(value) {
+      return isValidStringRange(value, 1, 100);
+    }
+
+    // Validate optional string field (absent, or string within bounds).
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidStringRange(data[field], minLen, maxLen);
+    }
+
+    // Validate nullable optional string field (absent, null, or string within bounds).
+    function isValidNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             isValidStringRange(data[field], minLen, maxLen);
+    }
+
+    // Validate email format and length bound.
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 254 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate HTTP/HTTPS URL format and length bound.
+    function isValidUrl(url) {
+      return url is string &&
+             url.size() <= 2048 &&
+             (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // Validate optional/nullable URL field (absent, null, empty, or valid http/https URL).
+    function isValidNullableUrl(data, field) {
+      return !(field in data) ||
+             data[field] == null ||
+             data[field] == '' ||
+             isValidUrl(data[field]);
+    }
+
+    // ===============================================================
+    // Domain Validators (invoked in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUserProfile(data, uid) {
+      let required = [
+        'uid',
+        'fullName',
+        'email',
+        'createdAt',
+        'lastLogin',
+        'role',
+        'accountStatus',
+        'profileCompleted'
+      ];
+      let allowed = [
+        'uid',
+        'fullName',
+        'email',
+        'profileImage',
+        'createdAt',
+        'lastLogin',
+        'role',
+        'accountStatus',
+        'grade',
+        'board',
+        'goal',
+        'profileCompleted'
+      ];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             data.uid is string && data.uid == uid &&
+             isValidStringRange(data.fullName, 0, 120) &&
+             data.email is string && data.email.size() <= 254 &&
+             (data.email.size() == 0 || isValidEmail(data.email)) &&
+             isValidNullableUrl(data, 'profileImage') &&
+             data.createdAt is timestamp &&
+             data.lastLogin is timestamp &&
+             data.role in ['student', 'teacher', 'admin'] &&
+             data.accountStatus in ['active', 'suspended', 'disabled'] &&
+             isValidNullableString(data, 'grade', 0, 60) &&
+             isValidNullableString(data, 'board', 0, 60) &&
+             isValidNullableString(data, 'goal', 0, 300) &&
+             data.profileCompleted is bool;
+    }
+
+    function isValidSubjectProgress(data, subjectId) {
+      let fields = [
+        'subjectId',
+        'completedChapters',
+        'totalChapters',
+        'lastTopic',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, fields) &&
+             hasOnlyAllowedFields(data, fields) &&
+             isValidSubjectId(data.subjectId) &&
+             data.subjectId == subjectId &&
+             isValidIntRange(data.totalChapters, 1, 200) &&
+             data.completedChapters is int &&
+             data.completedChapters >= 0 &&
+             data.completedChapters <= data.totalChapters &&
+             isValidStringRange(data.lastTopic, 0, 200) &&
+             data.updatedAt is timestamp &&
+             data.updatedAt == request.time;
+    }
+
+    function isValidNote(data) {
+      let fields = ['subjectId', 'title', 'content', 'createdAt', 'updatedAt'];
+      return hasRequiredFields(data, fields) &&
+             hasOnlyAllowedFields(data, fields) &&
+             isValidSubjectId(data.subjectId) &&
+             isValidStringRange(data.title, 1, 200) &&
+             isValidStringRange(data.content, 1, 10000) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             data.updatedAt == request.time;
+    }
+
+    function isValidActivity(data) {
+      let required = ['type', 'title', 'subtitle', 'timestamp'];
+      let allowed = ['type', 'title', 'subtitle', 'subjectId', 'timestamp'];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             isValidStringRange(data.type, 1, 50) &&
+             isValidStringRange(data.title, 1, 200) &&
+             isValidStringRange(data.subtitle, 0, 500) &&
+             isValidNullableString(data, 'subjectId', 1, 100) &&
+             data.timestamp is timestamp &&
+             data.timestamp == request.time;
+    }
+
+    function isValidTestAttempt(data) {
+      let fields = [
+        'testId',
+        'title',
+        'subjectId',
+        'correctAnswers',
+        'totalQuestions',
+        'durationSeconds',
+        'completedAt'
+      ];
+      return hasRequiredFields(data, fields) &&
+             hasOnlyAllowedFields(data, fields) &&
+             isValidStringRange(data.testId, 1, 128) &&
+             isValidStringRange(data.title, 1, 200) &&
+             isValidSubjectId(data.subjectId) &&
+             isValidIntRange(data.totalQuestions, 0, 500) &&
+             data.correctAnswers is int &&
+             data.correctAnswers >= 0 &&
+             data.correctAnswers <= data.totalQuestions &&
+             isValidIntRange(data.durationSeconds, 0, 86400) &&
+             data.completedAt is timestamp &&
+             data.completedAt == request.time;
+    }
+
+    function isValidAiChatMessage(data) {
+      let required = ['role', 'content', 'createdAt'];
+      let allowed = ['role', 'content', 'subjectId', 'createdAt'];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             data.role in ['user', 'assistant'] &&
+             isValidStringRange(data.content, 1, 12000) &&
+             isValidNullableString(data, 'subjectId', 1, 100) &&
+             data.createdAt is timestamp &&
+             data.createdAt == request.time;
+    }
+
+    function isValidTest(data) {
+      let required = [
+        'title',
+        'subjectId',
+        'description',
+        'durationMinutes',
+        'totalMarks',
+        'scheduledAt',
+        'difficulty'
+      ];
+      let allowed = [
+        'title',
+        'subjectId',
+        'description',
+        'durationMinutes',
+        'totalMarks',
+        'scheduledAt',
+        'difficulty',
+        'questions'
+      ];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             isValidStringRange(data.title, 1, 200) &&
+             isValidSubjectId(data.subjectId) &&
+             isValidStringRange(data.description, 0, 2000) &&
+             isValidIntRange(data.durationMinutes, 1, 360) &&
+             isValidIntRange(data.totalMarks, 1, 1000) &&
+             data.scheduledAt is timestamp &&
+             isValidStringRange(data.difficulty, 1, 50) &&
+             (!('questions' in data) ||
+              (data.questions is list &&
+               data.questions.size() <= 200 &&
+               (data.questions.size() == 0 || data.questions[0] is map)));
+    }
+
+    function isValidAnnouncement(data) {
+      let required = ['title', 'body', 'category', 'publishedAt'];
+      let allowed = ['title', 'body', 'category', 'publishedAt', 'isPinned'];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             isValidStringRange(data.title, 1, 200) &&
+             isValidStringRange(data.body, 1, 5000) &&
+             isValidStringRange(data.category, 1, 60) &&
+             data.publishedAt is timestamp &&
+             (!('isPinned' in data) || data.isPinned is bool);
+    }
+
+    function isValidResource(data) {
+      let required = ['title', 'subtitle', 'subjectId', 'type', 'durationLabel'];
+      let allowed = [
+        'title',
+        'subtitle',
+        'subjectId',
+        'type',
+        'durationLabel',
+        'level',
+        'url',
+        'summary'
+      ];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             isValidStringRange(data.title, 1, 200) &&
+             isValidStringRange(data.subtitle, 0, 500) &&
+             isValidSubjectId(data.subjectId) &&
+             isValidStringRange(data.type, 1, 60) &&
+             isValidStringRange(data.durationLabel, 1, 60) &&
+             isValidOptionalString(data, 'level', 1, 60) &&
+             isValidNullableUrl(data, 'url') &&
+             isValidNullableString(data, 'summary', 0, 5000);
+    }
+
+    function isValidSubject(data, subjectId) {
+      let allowed = [
+        'id',
+        'name',
+        'shortLabel',
+        'tagline',
+        'description',
+        'icon',
+        'color',
+        'order',
+        'totalChapters',
+        'focusAreas'
+      ];
+      return hasRequiredFields(data, ['name']) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             (!('id' in data) || (data.id is string && data.id == subjectId)) &&
+             isValidStringRange(data.name, 1, 120) &&
+             isValidOptionalString(data, 'shortLabel', 1, 16) &&
+             isValidOptionalString(data, 'tagline', 0, 300) &&
+             isValidOptionalString(data, 'description', 0, 1000) &&
+             isValidOptionalString(data, 'icon', 1, 80) &&
+             isValidOptionalString(data, 'color', 1, 40) &&
+             (!('order' in data) || isValidIntRange(data.order, 0, 500)) &&
+             (!('totalChapters' in data) || isValidIntRange(data.totalChapters, 1, 200)) &&
+             (!('focusAreas' in data) ||
+              (data.focusAreas is list &&
+               data.focusAreas.size() <= 50 &&
+               (data.focusAreas.size() == 0 || data.focusAreas[0] is string)));
+    }
+
+    // ===============================================================
+    // User Profiles & Private Student Subcollections
+    // ===============================================================
+
+    match /users/{uid} {
+      // Strictly protect PII: only the profile owner or a verified admin may read.
+      allow read: if isOwner(uid) || isAdmin();
+
+      // Users may create only their own profile with default non-privileged status
+      // and server-verified creation/login timestamps.
+      allow create: if isOwner(uid) &&
+                       isValidUserProfile(request.resource.data, uid) &&
+                       request.resource.data.uid == request.auth.uid &&
+                       request.resource.data.role == 'student' &&
+                       request.resource.data.accountStatus == 'active' &&
+                       request.resource.data.createdAt == request.time &&
+                       request.resource.data.lastLogin == request.time &&
+                       (!('email' in request.auth.token) ||
+                        request.auth.token.email == null ||
+                        request.resource.data.email.lower() == request.auth.token.email.lower());
+
+      // Owners may update ONLY permitted profile fields; immutable identity/RBAC
+      // fields cannot be altered. Verified admins may update ONLY role/accountStatus.
+      allow update: if isAuthenticated() &&
+                       isValidUserProfile(request.resource.data, uid) && (
+        (
+          isOwner(uid) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'fullName',
+            'profileImage',
+            'grade',
+            'board',
+            'goal',
+            'profileCompleted',
+            'lastLogin'
+          ]) &&
+          areImmutableFieldsUnchanged([
+            'uid',
+            'email',
+            'role',
+            'accountStatus',
+            'createdAt'
+          ]) &&
+          (!('lastLogin' in request.resource.data.diff(resource.data).affectedKeys()) ||
+           request.resource.data.lastLogin == request.time)
+        ) || (
+          isAdmin() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'role',
+            'accountStatus'
+          ]) &&
+          areImmutableFieldsUnchanged([
+            'uid',
+            'email',
+            'createdAt'
+          ])
+        )
+      );
+
+      // Account deletion is restricted to verified admins only.
+      allow delete: if isAdmin();
+
+      // Student chapter progress per subject.
+      match /progress/{subjectId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow create, update: if isOwner(uid) &&
+                                 isValidSubjectProgress(request.resource.data, subjectId);
+        allow delete: if false;
+      }
+
+      // Strictly private personal study notes (owner-only CRUD).
+      match /notes/{noteId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+                         isValidNote(request.resource.data) &&
+                         request.resource.data.createdAt == request.time;
+        allow update: if isOwner(uid) &&
+                         isValidNote(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(uid);
+      }
+
+      // Immutable recent activity feed.
+      match /activity/{activityId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+                         isValidActivity(request.resource.data);
+        allow update, delete: if false;
+      }
+
+      // Immutable completed test attempt records.
+      match /testAttempts/{attemptId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow create: if isOwner(uid) &&
+                         isValidTestAttempt(request.resource.data);
+        allow update, delete: if false;
+      }
+
+      // AI study assistant conversation history (owner may delete to clear history).
+      match /aiChats/{messageId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+                         isValidAiChatMessage(request.resource.data);
+        allow update: if false;
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // ===============================================================
+    // Curriculum Collections (authenticated read, admin-only write)
+    // ===============================================================
+
+    match /tests/{testId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidTest(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /announcements/{announcementId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidAnnouncement(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /resources/{resourceId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidResource(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /subjects/{subjectId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidSubject(request.resource.data, subjectId);
+      allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // Default Deny Catch-All
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

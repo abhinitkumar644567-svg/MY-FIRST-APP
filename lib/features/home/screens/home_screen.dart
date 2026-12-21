@@ -1,0 +1,440 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
+import '../../../core/constants/app_constants.dart';
+import '../../../core/constants/app_subjects.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/glass_surface.dart';
+import '../../../core/widgets/shimmer_skeleton.dart';
+import '../../../models/study_models.dart';
+import '../../../models/user_profile.dart';
+import '../../../services/firestore_service.dart';
+import '../../../services/local_prefs_service.dart';
+import '../../study/screens/notes_screen.dart';
+import '../../study/screens/subject_detail_screen.dart';
+import '../../tests/screens/test_detail_screen.dart';
+import '../widgets/feed_sections.dart';
+import '../widgets/home_header.dart';
+import '../widgets/learning_sections.dart';
+import '../widgets/quick_access_grid.dart';
+import '../widgets/welcome_banner.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({
+    super.key,
+    required this.profile,
+    required this.onNavigateTab,
+  });
+
+  final UserProfile profile;
+  final ValueChanged<int> onNavigateTab;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final _prefs = const LocalPrefsService();
+  DateTime? _notificationsSeenAt;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSeenTimestamp();
+  }
+
+  Future<void> _loadSeenTimestamp() async {
+    final seen = await _prefs.getNotificationsSeenAt();
+    if (mounted) setState(() => _notificationsSeenAt = seen);
+  }
+
+  Future<void> _openAnnouncementsSheet(
+    List<AnnouncementItem> announcements,
+  ) async {
+    await _prefs.markNotificationsSeen();
+    if (mounted) setState(() => _notificationsSeenAt = DateTime.now());
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.6,
+          maxChildSize: 0.9,
+          minChildSize: 0.35,
+          builder: (_, controller) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Announcements',
+                    style: sheetContext.textStyles.headlineMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Latest notices from NTPS.',
+                    style: sheetContext.textStyles.bodySmall,
+                  ),
+                  const SizedBox(height: 16),
+                  Expanded(
+                    child: announcements.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No announcements right now.',
+                              style: sheetContext.textStyles.bodyMedium,
+                            ),
+                          )
+                        : ListView.separated(
+                            controller: controller,
+                            itemCount: announcements.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (_, index) {
+                              final item = announcements[index];
+                              return ElevatedSurfaceCard(
+                                borderRadius: 18,
+                                padding: const EdgeInsets.all(15),
+                                showShadow: false,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text(
+                                          item.category,
+                                          style: sheetContext
+                                              .textStyles.labelSmall
+                                              ?.copyWith(
+                                            color: sheetContext.colors.primary,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        const Spacer(),
+                                        Text(
+                                          DateFormat('MMM d, y')
+                                              .format(item.publishedAt),
+                                          style: sheetContext
+                                              .textStyles.labelSmall,
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      item.title,
+                                      style: sheetContext.textStyles.titleSmall,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      item.body,
+                                      style: sheetContext.textStyles.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _openResourceSheet(StudyResource resource) {
+    final subject = AppSubjects.byId(resource.subjectId);
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(22, 6, 22, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: subject.accentColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Text(
+                      '${subject.name} · ${resource.type}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: subject.accentColor,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${resource.durationLabel} · ${resource.level}',
+                    style: sheetContext.textStyles.labelSmall,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                resource.title,
+                style: sheetContext.textStyles.headlineMedium,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                resource.summary?.isNotEmpty == true
+                    ? resource.summary!
+                    : resource.subtitle,
+                style: sheetContext.textStyles.bodyMedium,
+              ),
+              if (resource.url?.isNotEmpty ?? false) ...[
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: sheetContext.glass.cardMuted,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        CupertinoIcons.link,
+                        size: 16,
+                        color: sheetContext.colors.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SelectableText(
+                          resource.url!,
+                          style: sheetContext.textStyles.bodySmall?.copyWith(
+                            color: sheetContext.colors.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _openSubject(SubjectDefinition subject) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SubjectDetailScreen(
+          uid: widget.profile.uid,
+          subject: subject,
+        ),
+      ),
+    );
+  }
+
+  void _openNotes() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => NotesScreen(uid: widget.profile.uid),
+      ),
+    );
+  }
+
+  void _openTest(OnlineTest test) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => TestDetailScreen(
+          uid: widget.profile.uid,
+          test: test,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final firestore = context.read<FirestoreService>();
+    final uid = widget.profile.uid;
+    final bottomClearance =
+        MediaQuery.paddingOf(context).bottom + AppConstants.bottomNavContentClearance;
+
+    return StreamBuilder<Map<String, SubjectProgress>>(
+      stream: firestore.streamSubjectProgress(uid),
+      builder: (context, progressSnap) {
+        final progressMap = progressSnap.data ?? const {};
+        var totalCompleted = 0;
+        var totalChapters = 0;
+        for (final subject in AppSubjects.all) {
+          final p = progressMap[subject.id];
+          totalCompleted += p?.completedChapters ?? 0;
+          totalChapters += p?.totalChapters ?? subject.totalChapters;
+        }
+        final overallRatio =
+            totalChapters == 0 ? 0.0 : totalCompleted / totalChapters;
+
+        return StreamBuilder<List<AnnouncementItem>>(
+          stream: firestore.streamAnnouncements(),
+          builder: (context, announceSnap) {
+            final announcements = announceSnap.data ?? const [];
+            final hasUnread = announcements.any(
+              (a) =>
+                  _notificationsSeenAt == null ||
+                  a.publishedAt.isAfter(_notificationsSeenAt!),
+            );
+
+            return SafeArea(
+              bottom: false,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: AppConstants.maxContentWidth,
+                  ),
+                  child: ListView(
+                    physics: const BouncingScrollPhysics(
+                      parent: AlwaysScrollableScrollPhysics(),
+                    ),
+                    padding: EdgeInsets.fromLTRB(20, 12, 20, bottomClearance),
+                    children: [
+                      HomeHeader(
+                        profile: widget.profile,
+                        hasUnreadNotifications: hasUnread,
+                        onNotificationsTap: () =>
+                            _openAnnouncementsSheet(announcements),
+                        onProfileTap: () => widget.onNavigateTab(4),
+                      ),
+                      const SizedBox(height: 18),
+                      WelcomeBanner(
+                        profile: widget.profile,
+                        overallProgress: overallRatio,
+                        completedChapters: totalCompleted,
+                        totalChapters: totalChapters,
+                      ),
+                      const SizedBox(height: 24),
+                      const SectionHeader(title: 'Quick Access'),
+                      const SizedBox(height: 12),
+                      QuickAccessGrid(
+                        onTestsTap: () => widget.onNavigateTab(1),
+                        onStudyTap: () => widget.onNavigateTab(2),
+                        onNotesTap: _openNotes,
+                        onAiTap: () => widget.onNavigateTab(3),
+                      ),
+                      const SizedBox(height: 26),
+                      SectionHeader(
+                        title: 'Continue Learning',
+                        actionLabel: 'Study Hub',
+                        onAction: () => widget.onNavigateTab(2),
+                      ),
+                      const SizedBox(height: 12),
+                      if (progressSnap.connectionState ==
+                          ConnectionState.waiting)
+                        const CardSkeleton(height: 126)
+                      else
+                        ContinueLearningSection(
+                          progressMap: progressMap,
+                          onSubjectTap: _openSubject,
+                        ),
+                      const SizedBox(height: 26),
+                      const SectionHeader(title: 'Subjects'),
+                      const SizedBox(height: 12),
+                      SubjectsGrid(
+                        progressMap: progressMap,
+                        onSubjectTap: _openSubject,
+                      ),
+                      const SizedBox(height: 26),
+                      SectionHeader(
+                        title: 'Upcoming Tests',
+                        actionLabel: 'See all',
+                        onAction: () => widget.onNavigateTab(1),
+                      ),
+                      const SizedBox(height: 12),
+                      StreamBuilder<List<OnlineTest>>(
+                        stream: firestore.streamTests(),
+                        builder: (context, testsSnap) {
+                          if (testsSnap.connectionState ==
+                              ConnectionState.waiting) {
+                            return const CardSkeleton(height: 78);
+                          }
+                          final upcoming = (testsSnap.data ?? const [])
+                              .where((t) => t.isUpcoming)
+                              .toList();
+                          return UpcomingTestsSection(
+                            tests: upcoming.isNotEmpty
+                                ? upcoming
+                                : (testsSnap.data ?? const []),
+                            onTestTap: _openTest,
+                            onViewAll: () => widget.onNavigateTab(1),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 26),
+                      const SectionHeader(title: 'Recent Activity'),
+                      const SizedBox(height: 12),
+                      StreamBuilder<List<ActivityItem>>(
+                        stream: firestore.streamActivity(uid),
+                        builder: (context, activitySnap) {
+                          if (activitySnap.connectionState ==
+                              ConnectionState.waiting) {
+                            return const CardSkeleton(height: 82);
+                          }
+                          return RecentActivitySection(
+                            items: activitySnap.data ?? const [],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 26),
+                      SectionHeader(
+                        title: 'Announcements',
+                        actionLabel: announcements.isNotEmpty ? 'View all' : null,
+                        onAction: () => _openAnnouncementsSheet(announcements),
+                      ),
+                      const SizedBox(height: 12),
+                      if (announceSnap.connectionState ==
+                          ConnectionState.waiting)
+                        const CardSkeleton(height: 86)
+                      else
+                        AnnouncementsSection(
+                          announcements: announcements,
+                          onTap: () => _openAnnouncementsSheet(announcements),
+                        ),
+                      const SizedBox(height: 26),
+                      const SectionHeader(title: 'Recommended Study Resources'),
+                      const SizedBox(height: 12),
+                      StreamBuilder<List<StudyResource>>(
+                        stream: firestore.streamResources(),
+                        builder: (context, resSnap) {
+                          if (resSnap.connectionState ==
+                              ConnectionState.waiting) {
+                            return const CardSkeleton(height: 112);
+                          }
+                          return RecommendedResourcesSection(
+                            resources: resSnap.data ?? const [],
+                            onResourceTap: _openResourceSheet,
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}

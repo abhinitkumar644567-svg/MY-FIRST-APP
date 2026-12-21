@@ -1,0 +1,392 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../../core/constants/app_subjects.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/glass_surface.dart';
+import '../../../core/widgets/primary_button.dart';
+import '../../../models/study_models.dart';
+import '../../../services/firestore_service.dart';
+import 'notes_screen.dart';
+
+/// Displays a subject's chapter progress tracker (real Firestore updates),
+/// focus areas, study resources, and quick note entry.
+class SubjectDetailScreen extends StatefulWidget {
+  const SubjectDetailScreen({
+    super.key,
+    required this.uid,
+    required this.subject,
+  });
+
+  final String uid;
+  final SubjectDefinition subject;
+
+  @override
+  State<SubjectDetailScreen> createState() => _SubjectDetailScreenState();
+}
+
+class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
+  final _topicController = TextEditingController();
+  bool _saving = false;
+  int? _draftCompleted;
+
+  @override
+  void dispose() {
+    _topicController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveProgress({
+    required int completed,
+    required int total,
+    required String fallbackTopic,
+  }) async {
+    setState(() => _saving = true);
+    try {
+      final topic = _topicController.text.trim().isNotEmpty
+          ? _topicController.text.trim()
+          : fallbackTopic;
+      await context.read<FirestoreService>().saveSubjectProgress(
+            uid: widget.uid,
+            subjectId: widget.subject.id,
+            completedChapters: completed,
+            totalChapters: total,
+            lastTopic: topic,
+          );
+      if (mounted) {
+        setState(() => _draftCompleted = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${widget.subject.name} progress saved.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save progress: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final firestore = context.read<FirestoreService>();
+    final subject = widget.subject;
+    final accent = context.isDark
+        ? Color.lerp(subject.accentColor, Colors.white, 0.2)!
+        : subject.accentColor;
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: AmbientBackdrop(
+        child: SafeArea(
+          child: StreamBuilder<Map<String, SubjectProgress>>(
+            stream: firestore.streamSubjectProgress(widget.uid),
+            builder: (context, snapshot) {
+              final progress = snapshot.data?[subject.id];
+              final total = progress?.totalChapters ?? subject.totalChapters;
+              final completed =
+                  _draftCompleted ?? progress?.completedChapters ?? 0;
+              final ratio = total <= 0 ? 0.0 : (completed / total).clamp(0.0, 1.0);
+              final currentTopic =
+                  (progress?.lastTopic.isNotEmpty ?? false)
+                      ? progress!.lastTopic
+                      : subject.focusAreas.first;
+
+              if (_topicController.text.isEmpty &&
+                  (progress?.lastTopic.isNotEmpty ?? false)) {
+                _topicController.text = progress!.lastTopic;
+              }
+
+              return ListView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(CupertinoIcons.chevron_back),
+                      ),
+                      Expanded(
+                        child: Text(
+                          subject.name,
+                          style: context.textStyles.titleLarge,
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => NotesScreen(
+                                uid: widget.uid,
+                                initialSubjectId: subject.id,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: Icon(
+                          CupertinoIcons.square_pencil,
+                          size: 16,
+                          color: accent,
+                        ),
+                        label: Text(
+                          'Notes',
+                          style: TextStyle(color: accent),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  GlassSurface(
+                    borderRadius: 26,
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 50,
+                              height: 50,
+                              decoration: BoxDecoration(
+                                color: subject.accentColor.withValues(
+                                  alpha: context.isDark ? 0.22 : 0.12,
+                                ),
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Icon(subject.icon, size: 24, color: accent),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    subject.name,
+                                    style: context.textStyles.headlineMedium,
+                                  ),
+                                  Text(
+                                    subject.tagline,
+                                    style: context.textStyles.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        Row(
+                          children: [
+                            Text(
+                              'Chapters Completed',
+                              style: context.textStyles.labelMedium,
+                            ),
+                            const Spacer(),
+                            Text(
+                              '${(ratio * 100).round()}%',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: accent,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: LinearProgressIndicator(
+                            value: ratio,
+                            minHeight: 7,
+                            backgroundColor: context.glass.cardMuted,
+                            valueColor: AlwaysStoppedAnimation<Color>(accent),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            IconButton.filledTonal(
+                              onPressed: completed > 0
+                                  ? () => setState(
+                                        () => _draftCompleted = completed - 1,
+                                      )
+                                  : null,
+                              icon: const Icon(CupertinoIcons.minus, size: 18),
+                            ),
+                            Expanded(
+                              child: Center(
+                                child: Text(
+                                  '$completed / $total chapters',
+                                  style: context.textStyles.titleMedium,
+                                ),
+                              ),
+                            ),
+                            IconButton.filledTonal(
+                              onPressed: completed < total
+                                  ? () => setState(
+                                        () => _draftCompleted = completed + 1,
+                                      )
+                                  : null,
+                              icon: const Icon(CupertinoIcons.plus, size: 18),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        TextField(
+                          controller: _topicController,
+                          decoration: InputDecoration(
+                            labelText: 'Current chapter or topic',
+                            hintText: currentTopic,
+                            prefixIcon: const Icon(
+                              CupertinoIcons.bookmark,
+                              size: 18,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        PrimaryButton(
+                          label: 'Save Progress',
+                          isLoading: _saving,
+                          backgroundColor: subject.accentColor,
+                          onPressed: () => _saveProgress(
+                            completed: completed,
+                            total: total,
+                            fallbackTopic: currentTopic,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    'Core Syllabus Areas',
+                    style: context.textStyles.titleLarge,
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedSurfaceCard(
+                    borderRadius: 22,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    child: Column(
+                      children: List.generate(subject.focusAreas.length, (i) {
+                        final area = subject.focusAreas[i];
+                        return Column(
+                          children: [
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              leading: CircleAvatar(
+                                radius: 14,
+                                backgroundColor: subject.accentColor
+                                    .withValues(alpha: 0.12),
+                                child: Text(
+                                  '${i + 1}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: accent,
+                                  ),
+                                ),
+                              ),
+                              title: Text(
+                                area,
+                                style: context.textStyles.bodyLarge?.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              onTap: () {
+                                _topicController.text = area;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Selected topic: $area'),
+                                  ),
+                                );
+                              },
+                            ),
+                            if (i < subject.focusAreas.length - 1)
+                              const Divider(),
+                          ],
+                        );
+                      }),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    'Subject Resources',
+                    style: context.textStyles.titleLarge,
+                  ),
+                  const SizedBox(height: 12),
+                  StreamBuilder<List<StudyResource>>(
+                    stream: firestore.streamResources(subjectId: subject.id),
+                    builder: (context, resSnap) {
+                      final resources = resSnap.data ?? const [];
+                      if (resources.isEmpty) {
+                        return ElevatedSurfaceCard(
+                          borderRadius: 20,
+                          padding: const EdgeInsets.all(16),
+                          child: Text(
+                            'No ${subject.name} resources uploaded to Firestore yet.',
+                            style: context.textStyles.bodySmall,
+                          ),
+                        );
+                      }
+                      return Column(
+                        children: resources.map((r) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: ElevatedSurfaceCard(
+                              borderRadius: 18,
+                              padding: const EdgeInsets.all(15),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(
+                                        r.type,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: accent,
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      Text(
+                                        r.durationLabel,
+                                        style: context.textStyles.labelSmall,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    r.title,
+                                    style: context.textStyles.titleSmall,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    r.subtitle,
+                                    style: context.textStyles.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      );
+                    },
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}

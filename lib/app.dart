@@ -1,0 +1,146 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import 'core/constants/app_constants.dart';
+import 'core/theme/app_theme.dart';
+import 'core/theme/theme_provider.dart';
+import 'features/auth/screens/auth_gate.dart';
+import 'features/auth/screens/firebase_setup_screen.dart';
+import 'features/auth/services/auth_controller.dart';
+import 'features/home/screens/main_shell_screen.dart';
+import 'models/user_profile.dart';
+import 'services/auth_service.dart';
+import 'services/firebase_service.dart';
+import 'services/firestore_service.dart';
+import 'services/local_preview_services.dart';
+
+class NtpsStudyHubApp extends StatefulWidget {
+  const NtpsStudyHubApp({
+    super.key,
+    required this.themeProvider,
+    required this.firebaseReady,
+  });
+
+  final ThemeProvider themeProvider;
+  final bool firebaseReady;
+
+  @override
+  State<NtpsStudyHubApp> createState() => _NtpsStudyHubAppState();
+}
+
+class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
+  late bool _firebaseReady = widget.firebaseReady;
+  LocalPreviewFirestoreService? _previewFirestore;
+  LocalPreviewAuthService? _previewAuth;
+
+  Future<void> _retryFirebaseInit() async {
+    final ok = await FirebaseService.initialize();
+    if (mounted) {
+      setState(() => _firebaseReady = ok);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final baseProviders = [
+      ChangeNotifierProvider<ThemeProvider>.value(value: widget.themeProvider),
+    ];
+
+    if (AppConstants.deferAuth) {
+      final previewFirestore =
+          _previewFirestore ??= LocalPreviewFirestoreService();
+      final previewAuth = _previewAuth ??= const LocalPreviewAuthService();
+
+      return MultiProvider(
+        providers: [
+          ...baseProviders,
+          Provider<FirestoreService>.value(value: previewFirestore),
+          Provider<AuthService>.value(value: previewAuth),
+          ChangeNotifierProvider<AuthController>(
+            create: (_) => AuthController(
+              authService: previewAuth,
+              firestoreService: previewFirestore,
+            ),
+          ),
+        ],
+        child: Consumer<ThemeProvider>(
+          builder: (context, theme, _) {
+            return MaterialApp(
+              title: AppConstants.appName,
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.light(),
+              darkTheme: AppTheme.dark(),
+              themeMode: theme.themeMode,
+              themeAnimationDuration: const Duration(milliseconds: 280),
+              themeAnimationCurve: Curves.easeOutCubic,
+              home: StreamBuilder<UserProfile?>(
+                stream: previewFirestore
+                    .streamUserProfile(LocalPreviewFirestoreService.previewUid),
+                builder: (context, snapshot) {
+                  final profile = snapshot.data;
+                  if (profile == null) {
+                    return const Scaffold(
+                      body: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  return MainShellScreen(userProfile: profile);
+                },
+              ),
+            );
+          },
+        ),
+      );
+    }
+
+    if (!_firebaseReady) {
+      return MultiProvider(
+        providers: baseProviders,
+        child: Consumer<ThemeProvider>(
+          builder: (context, theme, _) {
+            return MaterialApp(
+              title: AppConstants.appName,
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.light(),
+              darkTheme: AppTheme.dark(),
+              themeMode: theme.themeMode,
+              themeAnimationDuration: const Duration(milliseconds: 280),
+              themeAnimationCurve: Curves.easeOutCubic,
+              home: FirebaseSetupScreen(onRetry: _retryFirebaseInit),
+            );
+          },
+        ),
+      );
+    }
+
+    final firestoreService = FirestoreService();
+    final authService = AuthService(firestoreService: firestoreService);
+
+    return MultiProvider(
+      providers: [
+        ...baseProviders,
+        Provider<FirestoreService>.value(value: firestoreService),
+        Provider<AuthService>.value(value: authService),
+        ChangeNotifierProvider<AuthController>(
+          create: (_) => AuthController(
+            authService: authService,
+            firestoreService: firestoreService,
+          ),
+        ),
+      ],
+      child: Consumer<ThemeProvider>(
+        builder: (context, theme, _) {
+          return MaterialApp(
+            title: AppConstants.appName,
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light(),
+            darkTheme: AppTheme.dark(),
+            themeMode: theme.themeMode,
+            themeAnimationDuration: const Duration(milliseconds: 280),
+            themeAnimationCurve: Curves.easeOutCubic,
+            home: const AuthGate(),
+          );
+        },
+      ),
+    );
+  }
+}
