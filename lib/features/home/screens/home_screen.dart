@@ -15,6 +15,7 @@ import '../../../services/local_prefs_service.dart';
 import '../../study/screens/notes_screen.dart';
 import '../../study/screens/subject_detail_screen.dart';
 import '../../tests/screens/test_detail_screen.dart';
+import '../widgets/empty_hub_animation.dart';
 import '../widgets/feed_sections.dart';
 import '../widgets/home_header.dart';
 import '../widgets/learning_sections.dart';
@@ -78,7 +79,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Latest notices from NTPS.',
+                    'Latest notices from Mebai.',
                     style: sheetContext.textStyles.bodySmall,
                   ),
                   const SizedBox(height: 16),
@@ -296,141 +297,223 @@ class _HomeScreenState extends State<HomeScreen> {
                   a.publishedAt.isAfter(_notificationsSeenAt!),
             );
 
-            return SafeArea(
-              bottom: false,
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: AppConstants.maxContentWidth,
-                  ),
-                  child: ListView(
-                    physics: const BouncingScrollPhysics(
-                      parent: AlwaysScrollableScrollPhysics(),
-                    ),
-                    padding: EdgeInsets.fromLTRB(20, 12, 20, bottomClearance),
-                    children: [
-                      HomeHeader(
-                        profile: widget.profile,
-                        hasUnreadNotifications: hasUnread,
-                        onNotificationsTap: () =>
-                            _openAnnouncementsSheet(announcements),
-                        onProfileTap: () => widget.onNavigateTab(4),
-                      ),
-                      const SizedBox(height: 18),
-                      WelcomeBanner(
-                        profile: widget.profile,
-                        overallProgress: overallRatio,
-                        completedChapters: totalCompleted,
-                        totalChapters: totalChapters,
-                      ),
-                      const SizedBox(height: 24),
-                      const SectionHeader(title: 'Quick Access'),
-                      const SizedBox(height: 12),
-                      QuickAccessGrid(
-                        onTestsTap: () => widget.onNavigateTab(1),
-                        onStudyTap: () => widget.onNavigateTab(2),
-                        onNotesTap: _openNotes,
-                        onAiTap: () => widget.onNavigateTab(3),
-                      ),
-                      const SizedBox(height: 26),
-                      SectionHeader(
-                        title: 'Continue Learning',
-                        actionLabel: 'Study Hub',
-                        onAction: () => widget.onNavigateTab(2),
-                      ),
-                      const SizedBox(height: 12),
-                      if (progressSnap.connectionState ==
-                          ConnectionState.waiting)
-                        const CardSkeleton(height: 126)
-                      else
-                        ContinueLearningSection(
-                          progressMap: progressMap,
-                          onSubjectTap: _openSubject,
-                        ),
-                      const SizedBox(height: 26),
-                      const SectionHeader(title: 'Subjects'),
-                      const SizedBox(height: 12),
-                      SubjectsGrid(
-                        progressMap: progressMap,
-                        onSubjectTap: _openSubject,
-                      ),
-                      const SizedBox(height: 26),
-                      SectionHeader(
-                        title: 'Upcoming Tests',
-                        actionLabel: 'See all',
-                        onAction: () => widget.onNavigateTab(1),
-                      ),
-                      const SizedBox(height: 12),
-                      StreamBuilder<List<OnlineTest>>(
-                        stream: firestore.streamTests(),
-                        builder: (context, testsSnap) {
-                          if (testsSnap.connectionState ==
-                              ConnectionState.waiting) {
-                            return const CardSkeleton(height: 78);
-                          }
-                          final upcoming = (testsSnap.data ?? const [])
-                              .where((t) => t.isUpcoming)
-                              .toList();
-                          return UpcomingTestsSection(
-                            tests: upcoming.isNotEmpty
-                                ? upcoming
-                                : (testsSnap.data ?? const []),
-                            onTestTap: _openTest,
-                            onViewAll: () => widget.onNavigateTab(1),
+            return StreamBuilder<List<OnlineTest>>(
+              stream: firestore.streamTests(),
+              builder: (context, testsSnap) {
+                final tests = testsSnap.data ?? const [];
+
+                return StreamBuilder<List<ActivityItem>>(
+                  stream: firestore.streamActivity(uid),
+                  builder: (context, activitySnap) {
+                    final activity = activitySnap.data ?? const [];
+
+                    return StreamBuilder<List<StudyResource>>(
+                      stream: firestore.streamResources(),
+                      builder: (context, resSnap) {
+                        final resources = resSnap.data ?? const [];
+
+                        final hasAnyContent = progressMap.isNotEmpty ||
+                            tests.isNotEmpty ||
+                            activity.isNotEmpty ||
+                            announcements.isNotEmpty ||
+                            resources.isNotEmpty;
+
+                        // Non-scrollable sleek viewport while no dynamic content exists
+                        if (!hasAnyContent) {
+                          return SafeArea(
+                            bottom: false,
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: AppConstants.maxContentWidth,
+                                ),
+                                child: Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    20,
+                                    12,
+                                    20,
+                                    bottomClearance - 4,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      HomeHeader(
+                                        profile: widget.profile,
+                                        hasUnreadNotifications: hasUnread,
+                                        onNotificationsTap: () =>
+                                            _openAnnouncementsSheet(
+                                          announcements,
+                                        ),
+                                        onProfileTap: () =>
+                                            widget.onNavigateTab(4),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      WelcomeBanner(
+                                        profile: widget.profile,
+                                        overallProgress: overallRatio,
+                                        completedChapters: totalCompleted,
+                                        totalChapters: totalChapters,
+                                      ),
+                                      const SizedBox(height: 12),
+                                      QuickAccessGrid(
+                                        compact: true,
+                                        onTestsTap: () =>
+                                            widget.onNavigateTab(1),
+                                        onStudyTap: () =>
+                                            widget.onNavigateTab(2),
+                                        onNotesTap: _openNotes,
+                                        onAiTap: () =>
+                                            widget.onNavigateTab(3),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Expanded(
+                                        child: EmptyHubAnimation(
+                                          onBrowseSubjects: () =>
+                                              widget.onNavigateTab(2),
+                                          onAskAi: () =>
+                                              widget.onNavigateTab(3),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                           );
-                        },
-                      ),
-                      const SizedBox(height: 26),
-                      const SectionHeader(title: 'Recent Activity'),
-                      const SizedBox(height: 12),
-                      StreamBuilder<List<ActivityItem>>(
-                        stream: firestore.streamActivity(uid),
-                        builder: (context, activitySnap) {
-                          if (activitySnap.connectionState ==
-                              ConnectionState.waiting) {
-                            return const CardSkeleton(height: 82);
-                          }
-                          return RecentActivitySection(
-                            items: activitySnap.data ?? const [],
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 26),
-                      SectionHeader(
-                        title: 'Announcements',
-                        actionLabel: announcements.isNotEmpty ? 'View all' : null,
-                        onAction: () => _openAnnouncementsSheet(announcements),
-                      ),
-                      const SizedBox(height: 12),
-                      if (announceSnap.connectionState ==
-                          ConnectionState.waiting)
-                        const CardSkeleton(height: 86)
-                      else
-                        AnnouncementsSection(
-                          announcements: announcements,
-                          onTap: () => _openAnnouncementsSheet(announcements),
-                        ),
-                      const SizedBox(height: 26),
-                      const SectionHeader(title: 'Recommended Study Resources'),
-                      const SizedBox(height: 12),
-                      StreamBuilder<List<StudyResource>>(
-                        stream: firestore.streamResources(),
-                        builder: (context, resSnap) {
-                          if (resSnap.connectionState ==
-                              ConnectionState.waiting) {
-                            return const CardSkeleton(height: 112);
-                          }
-                          return RecommendedResourcesSection(
-                            resources: resSnap.data ?? const [],
-                            onResourceTap: _openResourceSheet,
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+                        }
+
+                        // Full scrollable home feed once real content exists
+                        final upcoming =
+                            tests.where((t) => t.isUpcoming).toList();
+
+                        return SafeArea(
+                          bottom: false,
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                maxWidth: AppConstants.maxContentWidth,
+                              ),
+                              child: ListView(
+                                physics: const BouncingScrollPhysics(
+                                  parent: AlwaysScrollableScrollPhysics(),
+                                ),
+                                padding: EdgeInsets.fromLTRB(
+                                  20,
+                                  12,
+                                  20,
+                                  bottomClearance,
+                                ),
+                                children: [
+                                  HomeHeader(
+                                    profile: widget.profile,
+                                    hasUnreadNotifications: hasUnread,
+                                    onNotificationsTap: () =>
+                                        _openAnnouncementsSheet(announcements),
+                                    onProfileTap: () => widget.onNavigateTab(4),
+                                  ),
+                                  const SizedBox(height: 18),
+                                  WelcomeBanner(
+                                    profile: widget.profile,
+                                    overallProgress: overallRatio,
+                                    completedChapters: totalCompleted,
+                                    totalChapters: totalChapters,
+                                  ),
+                                  const SizedBox(height: 24),
+                                  const SectionHeader(title: 'Quick Access'),
+                                  const SizedBox(height: 12),
+                                  QuickAccessGrid(
+                                    onTestsTap: () => widget.onNavigateTab(1),
+                                    onStudyTap: () => widget.onNavigateTab(2),
+                                    onNotesTap: _openNotes,
+                                    onAiTap: () => widget.onNavigateTab(3),
+                                  ),
+                                  const SizedBox(height: 26),
+                                  SectionHeader(
+                                    title: 'Continue Learning',
+                                    actionLabel: 'Study Hub',
+                                    onAction: () => widget.onNavigateTab(2),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  if (progressSnap.connectionState ==
+                                      ConnectionState.waiting)
+                                    const CardSkeleton(height: 126)
+                                  else
+                                    ContinueLearningSection(
+                                      progressMap: progressMap,
+                                      onSubjectTap: _openSubject,
+                                    ),
+                                  const SizedBox(height: 26),
+                                  const SectionHeader(title: 'Subjects'),
+                                  const SizedBox(height: 12),
+                                  SubjectsGrid(
+                                    progressMap: progressMap,
+                                    onSubjectTap: _openSubject,
+                                  ),
+                                  if (tests.isNotEmpty) ...[
+                                    const SizedBox(height: 26),
+                                    SectionHeader(
+                                      title: 'Upcoming Tests',
+                                      actionLabel: 'See all',
+                                      onAction: () => widget.onNavigateTab(1),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    UpcomingTestsSection(
+                                      tests: upcoming.isNotEmpty
+                                          ? upcoming
+                                          : tests,
+                                      onTestTap: _openTest,
+                                      onViewAll: () => widget.onNavigateTab(1),
+                                    ),
+                                  ],
+                                  if (activity.isNotEmpty) ...[
+                                    const SizedBox(height: 26),
+                                    const SectionHeader(
+                                      title: 'Recent Activity',
+                                    ),
+                                    const SizedBox(height: 12),
+                                    RecentActivitySection(items: activity),
+                                  ],
+                                  if (announcements.isNotEmpty) ...[
+                                    const SizedBox(height: 26),
+                                    SectionHeader(
+                                      title: 'Announcements',
+                                      actionLabel: 'View all',
+                                      onAction: () => _openAnnouncementsSheet(
+                                        announcements,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    AnnouncementsSection(
+                                      announcements: announcements,
+                                      onTap: () => _openAnnouncementsSheet(
+                                        announcements,
+                                      ),
+                                    ),
+                                  ],
+                                  if (resources.isNotEmpty) ...[
+                                    const SizedBox(height: 26),
+                                    const SectionHeader(
+                                      title: 'Recommended Study Resources',
+                                    ),
+                                    const SizedBox(height: 12),
+                                    RecommendedResourcesSection(
+                                      resources: resources,
+                                      onResourceTap: _openResourceSheet,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                );
+              },
             );
           },
         );

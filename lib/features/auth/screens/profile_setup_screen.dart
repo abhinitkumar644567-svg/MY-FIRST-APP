@@ -85,7 +85,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             const AuthHeader(
               title: 'Personalize your hub',
               subtitle:
-                  'Tell us a bit about your academic track so NTPS can tailor your experience.',
+                  'Tell us a bit about your academic track so Mebai can tailor your experience.',
             ),
             const SizedBox(height: 20),
             if (auth.errorMessage != null)
@@ -197,7 +197,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             ),
             const SizedBox(height: 24),
             PrimaryButton(
-              label: 'Continue to NTPS',
+              label: 'Continue to Mebai',
               isLoading: auth.isBusy,
               onPressed: auth.isBusy ? null : _submit,
             ),

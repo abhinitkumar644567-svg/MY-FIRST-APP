@@ -1,11 +1,11 @@
 {
-    "name": "ntps_study_hub",
-    "short_name": "ntps_study_hub",
+    "name": "Mebai",
+    "short_name": "Mebai",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F5F5F7",
+    "theme_color": "#0071E3",
+    "description": "Mebai — Calm study companion with offline & optional Gemini AI.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

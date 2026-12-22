@@ -42,4 +42,35 @@ class LocalPrefsService {
       DateTime.now().toIso8601String(),
     );
   }
+
+  Future<String> getGeminiApiKey() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(AppConstants.geminiApiKeyPref)?.trim() ?? '';
+    if (saved.isNotEmpty) return saved;
+    return AppConstants.geminiApiKeyEnv.trim();
+  }
+
+  Future<void> saveGeminiApiKey(String apiKey) async {
+    final prefs = await SharedPreferences.getInstance();
+    final trimmed = apiKey.trim();
+    if (trimmed.isEmpty) {
+      await prefs.remove(AppConstants.geminiApiKeyPref);
+    } else {
+      await prefs.setString(AppConstants.geminiApiKeyPref, trimmed);
+    }
+  }
+
+  Future<String> getGeminiModel() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(AppConstants.geminiModelPref)?.trim() ?? '';
+    return saved.isNotEmpty ? saved : AppConstants.defaultGeminiModel;
+  }
+
+  Future<void> saveGeminiModel(String model) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      AppConstants.geminiModelPref,
+      model.trim().isNotEmpty ? model.trim() : AppConstants.defaultGeminiModel,
+    );
+  }
 }

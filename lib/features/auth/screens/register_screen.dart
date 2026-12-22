@@ -81,7 +81,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             const AuthHeader(
               title: 'Create account',
               subtitle:
-                  'Join NTPS to track subjects, take online tests, and organize study notes.',
+                  'Join Mebai to track subjects, take online tests, and organize study notes.',
             ),
             const SizedBox(height: 22),
             if (auth.errorMessage != null)
@@ -207,7 +207,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'I agree to the NTPS Student Terms of Use and Privacy Policy.',
+                      'I agree to the Mebai Student Terms of Use and Privacy Policy.',
                       style: context.textStyles.bodySmall?.copyWith(
                         color: _showTermsError
                             ? context.colors.error

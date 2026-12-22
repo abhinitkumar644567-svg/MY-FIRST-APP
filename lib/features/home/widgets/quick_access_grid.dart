@@ -14,12 +14,14 @@ class QuickAccessGrid extends StatelessWidget {
     required this.onStudyTap,
     required this.onNotesTap,
     required this.onAiTap,
+    this.compact = false,
   });
 
   final VoidCallback onTestsTap;
   final VoidCallback onStudyTap;
   final VoidCallback onNotesTap;
   final VoidCallback onAiTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -46,8 +48,8 @@ class QuickAccessGrid extends StatelessWidget {
         onTap: onNotesTap,
       ),
       _ShortcutSpec(
-        title: 'AI Study Assistant',
-        subtitle: 'Ask & clarify concepts',
+        title: 'Mebai AI',
+        subtitle: 'Offline & Gemini chat',
         icon: CupertinoIcons.sparkles,
         accent: AppColors.mathematics,
         onTap: onAiTap,
@@ -57,7 +59,7 @@ class QuickAccessGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final crossAxisCount = constraints.maxWidth >= 680 ? 4 : 2;
-        const spacing = 12.0;
+        final spacing = compact ? 10.0 : 12.0;
         final itemWidth =
             (constraints.maxWidth - (spacing * (crossAxisCount - 1))) /
                 crossAxisCount;
@@ -66,54 +68,103 @@ class QuickAccessGrid extends StatelessWidget {
           spacing: spacing,
           runSpacing: spacing,
           children: shortcuts.map((item) {
+            final iconColor = context.isDark
+                ? Color.lerp(item.accent, Colors.white, 0.22)
+                : item.accent;
+
             return SizedBox(
               width: itemWidth,
               child: PressScale(
                 onTap: item.onTap,
                 enableHaptics: true,
                 child: ElevatedSurfaceCard(
-                  borderRadius: 22,
-                  padding: const EdgeInsets.all(15),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: item.accent.withValues(
-                            alpha: context.isDark ? 0.20 : 0.11,
-                          ),
-                          borderRadius: BorderRadius.circular(13),
+                  borderRadius: compact ? 18 : 22,
+                  padding: EdgeInsets.all(compact ? 11 : 15),
+                  child: compact
+                      ? Row(
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: item.accent.withValues(
+                                  alpha: context.isDark ? 0.20 : 0.11,
+                                ),
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                              child: Icon(
+                                item.icon,
+                                size: 17,
+                                color: iconColor,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    item.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style:
+                                        context.textStyles.titleSmall?.copyWith(
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  Text(
+                                    item.subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style:
+                                        context.textStyles.bodySmall?.copyWith(
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: item.accent.withValues(
+                                  alpha: context.isDark ? 0.20 : 0.11,
+                                ),
+                                borderRadius: BorderRadius.circular(13),
+                              ),
+                              child: Icon(
+                                item.icon,
+                                size: 19,
+                                color: iconColor,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.textStyles.titleSmall?.copyWith(
+                                fontSize: 14.5,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              item.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.textStyles.bodySmall?.copyWith(
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
                         ),
-                        child: Icon(
-                          item.icon,
-                          size: 19,
-                          color: context.isDark
-                              ? Color.lerp(item.accent, Colors.white, 0.22)
-                              : item.accent,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.textStyles.titleSmall?.copyWith(
-                          fontSize: 14.5,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        item.subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.textStyles.bodySmall?.copyWith(
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               ),
             );

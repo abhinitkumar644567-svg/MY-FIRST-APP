@@ -34,28 +34,23 @@ class HomeHeader extends StatelessWidget {
 
     return Row(
       children: [
-        const NtpsLogo(size: 38),
-        const SizedBox(width: 12),
+        const NtpsLogo(size: 40),
+        const SizedBox(width: 11),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              const MebaiWordmark(fontSize: 21),
+              const SizedBox(height: 1),
               Text(
                 '$_greeting, ${profile.firstName}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.textStyles.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              Text(
-                'NTPS Study & Test Hub',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: context.textStyles.labelSmall?.copyWith(
                   color: glass.textSecondary,
                   fontSize: 12,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],

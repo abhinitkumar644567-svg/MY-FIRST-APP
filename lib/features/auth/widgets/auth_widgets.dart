@@ -102,7 +102,7 @@ class AuthHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const NtpsLogo(size: 48, showWordmark: true, wordmarkSubtitle: 'Study & Test Hub'),
+        const NtpsLogo(size: 50, showWordmark: true, wordmarkSubtitle: 'Smart Study Companion'),
         const SizedBox(height: 24),
         Text(
           title,

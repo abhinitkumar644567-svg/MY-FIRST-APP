@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   build-apk:
-    name: Analyze, Test & Build Release APK
+    name: Analyze, Test & Build Mebai Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -67,19 +67,24 @@ jobs:
         env:
           INPUT_DEFER_AUTH: ${{ inputs.defer_auth }}
           INPUT_AI_ENDPOINT: ${{ inputs.ai_endpoint }}
+          SECRET_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           DEFER_AUTH_VALUE="${INPUT_DEFER_AUTH:-true}"
           ARGS=(--release "--dart-define=DEFER_AUTH=${DEFER_AUTH_VALUE}")
           if [ -n "${INPUT_AI_ENDPOINT}" ]; then
             ARGS+=("--dart-define=NTPS_AI_ENDPOINT=${INPUT_AI_ENDPOINT}")
           fi
-          echo "Building APK with flags: ${ARGS[*]}"
+          if [ -n "${SECRET_GEMINI_API_KEY}" ]; then
+            ARGS+=("--dart-define=GEMINI_API_KEY=${SECRET_GEMINI_API_KEY}")
+          fi
+          echo "Building compact Mebai APK (defer_auth=${DEFER_AUTH_VALUE})..."
           flutter build apk "${ARGS[@]}"
+          ls -lh build/app/outputs/flutter-apk/app-release.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NTPS-Study-Hub-release-apk
+          name: Mebai-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 30

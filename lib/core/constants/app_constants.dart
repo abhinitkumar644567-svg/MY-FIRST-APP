@@ -1,9 +1,9 @@
-/// Application-wide constants for NTPS Study & Test Hub.
+/// Application-wide constants for Mebai.
 abstract final class AppConstants {
-  static const String appName = 'NTPS Study & Test Hub';
-  static const String appShortName = 'NTPS';
-  static const String appTagline = 'Precision learning, calm focus.';
-  static const String appVersion = '1.0.0';
+  static const String appName = 'Mebai';
+  static const String appShortName = 'Mebai';
+  static const String appTagline = 'Calm learning, smart companion.';
+  static const String appVersion = '1.1.0';
 
   // Firestore collections
   static const String usersCollection = 'users';
@@ -26,9 +26,13 @@ abstract final class AppConstants {
   static const String rememberLoginKey = 'ntps_remember_login';
   static const String rememberedEmailKey = 'ntps_remembered_email';
   static const String notificationsSeenKey = 'ntps_notifications_seen_at';
+  static const String geminiApiKeyPref = 'mebai_gemini_api_key';
+  static const String geminiModelPref = 'mebai_gemini_model';
+  static const String defaultGeminiModel = 'gemini-4-hydrogen';
 
-  // Optional external AI endpoint passed via --dart-define=NTPS_AI_ENDPOINT=...
+  // Optional external AI endpoint / Gemini key passed via --dart-define
   static const String aiEndpoint = String.fromEnvironment('NTPS_AI_ENDPOINT');
+  static const String geminiApiKeyEnv = String.fromEnvironment('GEMINI_API_KEY');
 
   // When built with --dart-define=DEFER_AUTH=true, bypasses Firebase Auth gate
   // so the UI can be previewed in an APK before Firebase is configured.

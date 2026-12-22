@@ -51,7 +51,7 @@ class FloatingGlassBottomNav extends StatelessWidget {
       activeIcon: CupertinoIcons.book_fill,
     ),
     NavTabItem(
-      label: 'AI Chat',
+      label: 'Mebai AI',
       icon: CupertinoIcons.sparkles,
       activeIcon: CupertinoIcons.sparkles,
     ),

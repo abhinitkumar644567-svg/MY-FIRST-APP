@@ -6,14 +6,18 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_subjects.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
+import '../../../core/widgets/primary_button.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/ai_assistant_service.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/firestore_service.dart';
+import '../../../services/local_prefs_service.dart';
+import '../../../services/offline_ai_engine.dart';
 
-/// AI Study Assistant tab with Firestore chat history and optional authenticated
-/// HTTPS AI backend endpoint configured via `--dart-define=NTPS_AI_ENDPOINT=...`.
+/// Mebai AI hybrid assistant: instant lightweight offline personal engine
+/// (greetings, profile/progress/notes/scores, math, study plans) with optional
+/// live Gemini API fallback configured safely on-device or via `--dart-define`.
 class AiChatScreen extends StatefulWidget {
   const AiChatScreen({super.key, required this.profile});
 
@@ -27,15 +31,41 @@ class _AiChatScreenState extends State<AiChatScreen> {
   final _inputController = TextEditingController();
   final _scrollController = ScrollController();
   final _aiService = const AiAssistantService();
+  final _prefs = const LocalPrefsService();
 
   String _selectedSubjectId = AppSubjects.all.first.id;
   bool _sending = false;
+  bool _hasGeminiKey = false;
+  String _selectedModel = AppConstants.defaultGeminiModel;
 
   static const _starterPrompts = [
-    'Summarize Newton\'s three laws with exam examples',
-    'Create a 5-point revision checklist for Organic Chemistry',
-    'Explain integration by parts step by step',
+    'Hi Mebai',
+    'My progress',
+    'My notes',
+    '25 * 14',
+    'Study plan',
   ];
+
+  static const _availableModels = [
+    ('gemini-4-hydrogen', 'Gemini 4 Hydrogen (Recommended)'),
+    ('gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite (Fastest)'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAiStatus();
+  }
+
+  Future<void> _loadAiStatus() async {
+    final hasKey = await _aiService.hasGeminiKey();
+    final model = await _prefs.getGeminiModel();
+    if (!mounted) return;
+    setState(() {
+      _hasGeminiKey = hasKey;
+      _selectedModel = model;
+    });
+  }
 
   @override
   void dispose() {
@@ -54,26 +84,40 @@ class _AiChatScreenState extends State<AiChatScreen> {
     final firestore = context.read<FirestoreService>();
     final authService = context.read<AuthService>();
     final subject = AppSubjects.byId(_selectedSubjectId);
+    final uid = widget.profile.uid;
 
     try {
       await firestore.addAiMessage(
-        uid: widget.profile.uid,
+        uid: uid,
         role: 'user',
         content: text,
         subjectId: _selectedSubjectId,
       );
 
+      // Snapshot live student data for offline personal access intents
+      final progressMap = await firestore.streamSubjectProgress(uid).first;
+      final notes = await firestore.streamNotes(uid).first;
+      final attempts = await firestore.streamTestAttempts(uid).first;
+
+      final studentContext = AssistantStudentContext(
+        profile: widget.profile,
+        progressMap: progressMap,
+        notes: notes,
+        attempts: attempts,
+        selectedSubjectName: subject.name,
+      );
+
       final idToken = await authService.getIdToken();
       final reply = await _aiService.sendPrompt(
         prompt: text,
-        subjectName: subject.name,
+        studentContext: studentContext,
         idToken: idToken,
       );
 
       await firestore.addAiMessage(
-        uid: widget.profile.uid,
+        uid: uid,
         role: 'assistant',
-        content: reply,
+        content: reply.text,
         subjectId: _selectedSubjectId,
       );
 
@@ -81,7 +125,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_scrollController.hasClients) {
             _scrollController.animateTo(
-              _scrollController.position.maxScrollExtent + 120,
+              _scrollController.position.maxScrollExtent + 160,
               duration: const Duration(milliseconds: 280),
               curve: Curves.easeOutCubic,
             );
@@ -99,13 +143,141 @@ class _AiChatScreenState extends State<AiChatScreen> {
     }
   }
 
+  Future<void> _openGeminiSettings() async {
+    final existingKey = await _prefs.getGeminiApiKey();
+    final keyController = TextEditingController(text: existingKey);
+    var model = _selectedModel;
+    var obscure = true;
+
+    if (!mounted) {
+      keyController.dispose();
+      return;
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                6,
+                20,
+                MediaQuery.viewInsetsOf(sheetCtx).bottom + 24,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Mebai AI Settings',
+                      style: sheetCtx.textStyles.headlineMedium,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Mebai AI runs offline by default for greetings, personal progress, notes, scores, math, and study plans. '
+                      'Optionally add your own Gemini API key below (stored only on this device) for deep/external questions.',
+                      style: sheetCtx.textStyles.bodySmall,
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: keyController,
+                      obscureText: obscure,
+                      decoration: InputDecoration(
+                        labelText: 'Gemini API Key (Optional)',
+                        hintText: 'AIza...',
+                        prefixIcon: const Icon(CupertinoIcons.lock, size: 18),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscure
+                                ? CupertinoIcons.eye
+                                : CupertinoIcons.eye_slash,
+                            size: 18,
+                          ),
+                          onPressed: () =>
+                              setSheetState(() => obscure = !obscure),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: _availableModels.any((m) => m.$1 == model)
+                          ? model
+                          : AppConstants.defaultGeminiModel,
+                      decoration: const InputDecoration(
+                        labelText: 'Gemini Model',
+                        prefixIcon: Icon(CupertinoIcons.sparkles, size: 18),
+                      ),
+                      items: _availableModels
+                          .map(
+                            (m) => DropdownMenuItem(
+                              value: m.$1,
+                              child: Text(m.$2),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) {
+                        if (val != null) setSheetState(() => model = val);
+                      },
+                    ),
+                    const SizedBox(height: 18),
+                    PrimaryButton(
+                      label: 'Save Settings',
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        await _prefs.saveGeminiApiKey(keyController.text);
+                        await _prefs.saveGeminiModel(model);
+                        await _loadAiStatus();
+                        if (sheetCtx.mounted) {
+                          Navigator.of(sheetCtx).pop();
+                        }
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              keyController.text.trim().isEmpty
+                                  ? 'Offline-only mode active.'
+                                  : 'Gemini API saved locally on device.',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    if (existingKey.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      TextButton(
+                        onPressed: () async {
+                          await _prefs.saveGeminiApiKey('');
+                          await _loadAiStatus();
+                          if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
+                        },
+                        child: Text(
+                          'Remove Saved API Key',
+                          style: TextStyle(color: sheetCtx.colors.error),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    keyController.dispose();
+  }
+
   Future<void> _clearHistory() async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dlgCtx) => AlertDialog(
         title: const Text('Clear chat history?'),
         content: const Text(
-          'This removes all saved study assistant messages from your Firestore history.',
+          'This removes all saved Mebai AI messages from your chat history.',
         ),
         actions: [
           TextButton(
@@ -132,6 +304,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
     final firestore = context.read<FirestoreService>();
     final bottomNavSpace =
         MediaQuery.paddingOf(context).bottom + AppConstants.bottomNavHeight + 24;
+    final onlineEnabled = _hasGeminiKey || _aiService.isEndpointConfigured;
 
     return SafeArea(
       bottom: false,
@@ -144,25 +317,66 @@ class _AiChatScreenState extends State<AiChatScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 16, 10),
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
                 child: Row(
                   children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(11),
+                      child: Image.asset(
+                        'assets/images/mebai_logo.png',
+                        width: 36,
+                        height: 36,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'AI Assistant',
-                            style: context.textStyles.displayMedium,
+                            'Mebai AI',
+                            style: context.textStyles.headlineMedium,
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _aiService.isEndpointConfigured
-                                ? 'Connected to configured study endpoint'
-                                : 'Saved to Firestore · Endpoint optional',
-                            style: context.textStyles.bodySmall,
+                          const SizedBox(height: 1),
+                          Row(
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: onlineEnabled
+                                      ? const Color(0xFFA855F7)
+                                      : const Color(0xFF14B8A6),
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  onlineEnabled
+                                      ? 'Offline + Gemini Ready'
+                                      : 'Lightweight Offline Mode',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.textStyles.labelSmall?.copyWith(
+                                    color: context.glass.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Gemini API settings',
+                      onPressed: _openGeminiSettings,
+                      icon: Icon(
+                        CupertinoIcons.slider_horizontal_3,
+                        size: 19,
+                        color: onlineEnabled
+                            ? context.colors.primary
+                            : context.glass.textSecondary,
                       ),
                     ),
                     IconButton(
@@ -170,7 +384,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                       onPressed: _clearHistory,
                       icon: Icon(
                         CupertinoIcons.trash,
-                        size: 19,
+                        size: 18,
                         color: context.glass.textSecondary,
                       ),
                     ),
@@ -234,55 +448,55 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                   width: 44,
                                   height: 44,
                                   decoration: BoxDecoration(
-                                    color: context.glass.accentSoft,
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        Color(0xFF38BDF8),
+                                        Color(0xFF2DD4BF),
+                                        Color(0xFFA855F7),
+                                      ],
+                                    ),
                                     borderRadius: BorderRadius.circular(14),
                                   ),
-                                  child: Icon(
+                                  child: const Icon(
                                     CupertinoIcons.sparkles,
-                                    color: context.colors.primary,
+                                    color: Colors.white,
                                   ),
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
-                                  'Ask a study question',
+                                  'Hi ${widget.profile.firstName}, ask Mebai anything',
                                   style: context.textStyles.titleLarge,
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  _aiService.isEndpointConfigured
-                                      ? 'Your messages are synced in Firestore and answered by your configured AI backend.'
-                                      : 'Configure --dart-define=NTPS_AI_ENDPOINT=https://... to enable live AI replies. Your study prompts are always saved to Firestore.',
+                                  onlineEnabled
+                                      ? 'Instant offline personal assistant + Gemini ($_selectedModel) for deep answers.'
+                                      : 'Works offline instantly for greetings, progress, notes, scores, math & study tips. Tap the settings icon anytime to connect Gemini API.',
                                   style: context.textStyles.bodySmall,
                                 ),
-                                const SizedBox(height: 16),
-                                ..._starterPrompts.map(
-                                  (prompt) => Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(14),
-                                      onTap: () => _sendMessage(prompt),
-                                      child: Container(
-                                        width: double.infinity,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                          vertical: 11,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: context.glass.cardMuted,
-                                          borderRadius:
-                                              BorderRadius.circular(14),
-                                        ),
-                                        child: Text(
-                                          prompt,
-                                          style: context.textStyles.bodySmall
-                                              ?.copyWith(
-                                            color: context.colors.onSurface,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
+                                const SizedBox(height: 14),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: _starterPrompts.map((prompt) {
+                                    return ActionChip(
+                                      label: Text(prompt),
+                                      onPressed: () => _sendMessage(prompt),
+                                      backgroundColor: context.glass.cardMuted,
+                                      side: BorderSide(
+                                        color: context.glass.cardBorder,
                                       ),
-                                    ),
-                                  ),
+                                      labelStyle: context
+                                          .textStyles.bodySmall
+                                          ?.copyWith(
+                                        color: context.colors.onSurface,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                    );
+                                  }).toList(),
                                 ),
                               ],
                             ),
@@ -324,14 +538,11 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                   ? null
                                   : Border.all(color: context.glass.cardBorder),
                             ),
-                            child: Text(
-                              msg.content,
-                              style: context.textStyles.bodyMedium?.copyWith(
-                                color: isUser
-                                    ? Colors.white
-                                    : context.colors.onSurface,
-                                height: 1.42,
-                              ),
+                            child: _FormattedMessageText(
+                              text: msg.content,
+                              color: isUser
+                                  ? Colors.white
+                                  : context.colors.onSurface,
                             ),
                           ),
                         );
@@ -355,7 +566,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                           textInputAction: TextInputAction.send,
                           onSubmitted: (_) => _sendMessage(),
                           decoration: const InputDecoration(
-                            hintText: 'Ask anything about your subject...',
+                            hintText: 'Say hi, ask progress, or math...',
                             border: InputBorder.none,
                             enabledBorder: InputBorder.none,
                             focusedBorder: InputBorder.none,
@@ -392,6 +603,59 @@ class _AiChatScreenState extends State<AiChatScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Lightweight inline renderer supporting **bold** and `code` spans cleanly.
+class _FormattedMessageText extends StatelessWidget {
+  const _FormattedMessageText({
+    required this.text,
+    required this.color,
+  });
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final spans = <InlineSpan>[];
+    final pattern = RegExp(r'\*\*(.+?)\*\*|`([^`]+)`');
+    var lastEnd = 0;
+
+    for (final match in pattern.allMatches(text)) {
+      if (match.start > lastEnd) {
+        spans.add(TextSpan(text: text.substring(lastEnd, match.start)));
+      }
+      if (match.group(1) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(1),
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        );
+      } else if (match.group(2) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(2),
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+          ),
+        );
+      }
+      lastEnd = match.end;
+    }
+    if (lastEnd < text.length) {
+      spans.add(TextSpan(text: text.substring(lastEnd)));
+    }
+
+    return SelectableText.rich(
+      TextSpan(
+        style: context.textStyles.bodyMedium?.copyWith(
+          color: color,
+          height: 1.42,
+        ),
+        children: spans,
       ),
     );
   }

@@ -211,7 +211,7 @@ class AuthService {
     return switch (e.code) {
       'invalid-email' => 'Please enter a valid email address.',
       'user-disabled' =>
-        'This account has been disabled. Please contact NTPS support.',
+        'This account has been disabled. Please contact Mebai support.',
       'user-not-found' => 'No account was found with this email address.',
       'wrong-password' => 'Incorrect password. Please try again.',
       'invalid-credential' =>
