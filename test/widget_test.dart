@@ -23,10 +23,12 @@ void main() {
     uid: 'u1',
     fullName: 'Aarav Sharma',
     email: 'aarav@mebai.app',
+    phone: '+919876543210',
     createdAt: DateTime(2026, 1, 1),
     lastLogin: DateTime(2026, 12, 22),
     grade: 'Class 12',
     board: 'CBSE',
+    section: 'Science (PCM)',
     goal: 'Score 95% with calm focus',
     profileCompleted: true,
   );
@@ -143,7 +145,7 @@ void main() {
     );
 
     expect(find.text('Home'), findsOneWidget);
-    expect(find.text('Tests'), findsOneWidget);
+    expect(find.text('Chats'), findsOneWidget);
     expect(find.text('Study'), findsOneWidget);
     expect(find.text('Mebai AI'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);

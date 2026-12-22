@@ -288,6 +288,8 @@ class ProfileScreen extends StatelessWidget {
                       subtitle: [
                         if (profile.grade?.isNotEmpty ?? false) profile.grade!,
                         if (profile.board?.isNotEmpty ?? false) profile.board!,
+                        if (profile.phone?.isNotEmpty ?? false)
+                          '${profile.phone!} (Private)',
                       ].join(' · '),
                       onTap: () {
                         Navigator.of(context).push(

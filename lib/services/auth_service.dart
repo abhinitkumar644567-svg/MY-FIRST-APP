@@ -43,10 +43,17 @@ class AuthService {
     return user.getIdToken();
   }
 
-  /// Registers a student account with email & password and initializes
-  /// their Firestore `users/{uid}` document.
+  /// Registers a student account with email & password and atomically creates
+  /// private `users/{uid}` and public chat-safe `userDirectory/{uid}` docs.
   Future<UserCredential> registerWithEmail({
     required String fullName,
+    required String phone,
+    required String grade,
+    required String board,
+    String? section,
+    String? school,
+    String? city,
+    String? goal,
     required String email,
     required String password,
   }) async {
@@ -57,17 +64,26 @@ class AuthService {
       );
       final user = credential.user;
       if (user != null) {
-        await user.updateDisplayName(fullName.trim());
+        final cleanName = fullName.trim();
+        await user.updateDisplayName(cleanName);
+        final cleanPhone = phone.trim();
         final profile = UserProfile(
           uid: user.uid,
-          fullName: fullName.trim(),
+          fullName: cleanName,
           email: email.trim(),
+          phone: cleanPhone,
           profileImage: user.photoURL,
           createdAt: DateTime.now(),
           lastLogin: DateTime.now(),
           role: AppConstants.defaultRole,
           accountStatus: AppConstants.defaultAccountStatus,
-          profileCompleted: false,
+          grade: grade.trim(),
+          board: board.trim(),
+          section: section?.trim(),
+          school: school?.trim(),
+          city: city?.trim(),
+          goal: goal?.trim(),
+          profileCompleted: cleanName.length >= 2 && cleanPhone.length >= 10,
         );
         await _firestore.createUserProfile(profile);
       }
@@ -163,6 +179,13 @@ class AuthService {
     }
   }
 
+  /// Sends an email verification link to the current signed-in user.
+  Future<void> sendEmailVerification() async {
+    final user = _auth.currentUser;
+    if (user == null || user.emailVerified) return;
+    await user.sendEmailVerification();
+  }
+
   /// Updates the Firebase Auth display name cleanly alongside Firestore.
   Future<void> updateDisplayName(String fullName) async {
     final user = _auth.currentUser;
@@ -197,6 +220,7 @@ class AuthService {
           ? user.displayName!.trim()
           : '',
       email: user.email ?? '',
+      phone: user.phoneNumber,
       profileImage: user.photoURL,
       createdAt: DateTime.now(),
       lastLogin: DateTime.now(),

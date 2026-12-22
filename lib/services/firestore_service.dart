@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../core/constants/app_constants.dart';
+import '../models/chat_models.dart';
 import '../models/study_models.dart';
 import '../models/user_profile.dart';
 
@@ -14,8 +15,16 @@ class FirestoreService {
   DocumentReference<Map<String, dynamic>> _userDoc(String uid) =>
       _db.collection(AppConstants.usersCollection).doc(uid);
 
+  DocumentReference<Map<String, dynamic>> _dirDoc(String uid) =>
+      _db.collection(AppConstants.userDirectoryCollection).doc(uid);
+
+  /// Deterministic sorted room ID so any two students always share 1 room.
+  static String directChatIdFor(String uidA, String uidB) {
+    return uidA.compareTo(uidB) < 0 ? '${uidA}_$uidB' : '${uidB}_$uidA';
+  }
+
   // ---------------------------------------------------------------------------
-  // User Profile (`users/{uid}`)
+  // Private User Profile (`users/{uid}`) + Public Directory (`userDirectory/{uid}`)
   // ---------------------------------------------------------------------------
 
   Stream<UserProfile?> streamUserProfile(String uid) {
@@ -31,38 +40,261 @@ class FirestoreService {
     return UserProfile.fromFirestore(doc);
   }
 
+  /// Atomically creates private `users/{uid}` and public `userDirectory/{uid}`.
   Future<void> createUserProfile(UserProfile profile) async {
-    await _userDoc(profile.uid).set(profile.toCreateMap());
+    final batch = _db.batch();
+    batch.set(_userDoc(profile.uid), profile.toCreateMap());
+    batch.set(_dirDoc(profile.uid), profile.toDirectoryMap());
+    await batch.commit();
   }
 
-  /// Updates only `lastLogin` server timestamp.
+  /// Updates `lastLogin` on private profile and `lastSeen` on directory.
   Future<void> touchLastLogin(String uid) async {
-    await _userDoc(uid).update({
-      'lastLogin': FieldValue.serverTimestamp(),
-    });
+    final batch = _db.batch();
+    batch.update(_userDoc(uid), {'lastLogin': FieldValue.serverTimestamp()});
+    final existingDir = await _dirDoc(uid).get();
+    if (existingDir.exists) {
+      batch.update(_dirDoc(uid), {'lastSeen': FieldValue.serverTimestamp()});
+    }
+    await batch.commit();
   }
 
-  /// Updates permitted student profile fields (never modifies `role`, `uid`,
-  /// `email`, `createdAt`, or `accountStatus`).
+  /// Updates permitted private profile fields and keeps public directory in sync.
+  /// Never modifies `role`, `uid`, `email`, `createdAt`, or `accountStatus`.
   Future<void> updateUserProfile({
     required String uid,
     required String fullName,
+    String? phone,
     String? grade,
     String? board,
+    String? section,
+    String? school,
+    String? city,
     String? goal,
     String? profileImage,
     bool? profileCompleted,
   }) async {
+    final cleanName = fullName.trim();
     final updates = <String, dynamic>{
-      'fullName': fullName.trim(),
+      'fullName': cleanName,
+      if (phone != null) 'phone': phone.trim(),
       if (grade != null) 'grade': grade.trim(),
       if (board != null) 'board': board.trim(),
+      if (section != null) 'section': section.trim(),
+      if (school != null) 'school': school.trim(),
+      if (city != null) 'city': city.trim(),
       if (goal != null) 'goal': goal.trim(),
       if (profileImage != null) 'profileImage': profileImage.trim(),
       'profileCompleted': ?profileCompleted,
       'lastLogin': FieldValue.serverTimestamp(),
     };
-    await _userDoc(uid).update(updates);
+
+    final dirData = <String, dynamic>{
+      'uid': uid,
+      'fullName': cleanName.isEmpty ? 'Student' : cleanName,
+      'profileImage': profileImage?.trim().isNotEmpty == true
+          ? profileImage!.trim()
+          : null,
+      'grade': (grade?.trim().isNotEmpty ?? false) ? grade!.trim() : 'Student',
+      'board': (board?.trim().isNotEmpty ?? false) ? board!.trim() : '',
+      'section': (section?.trim().isNotEmpty ?? false) ? section!.trim() : '',
+      'accountStatus': AppConstants.defaultAccountStatus,
+      'lastSeen': FieldValue.serverTimestamp(),
+    };
+
+    final batch = _db.batch();
+    batch.update(_userDoc(uid), updates);
+    batch.set(_dirDoc(uid), dirData);
+    await batch.commit();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Public Directory & WhatsApp-style Chat (`userDirectory`, `chats`, `groupChats`)
+  // ---------------------------------------------------------------------------
+
+  Stream<List<DirectoryUser>> streamUserDirectory() {
+    return _db
+        .collection(AppConstants.userDirectoryCollection)
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs
+          .map(DirectoryUser.fromFirestore)
+          .where((u) => u.accountStatus == 'active')
+          .toList()
+        ..sort(
+          (a, b) => a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()),
+        );
+      return list;
+    });
+  }
+
+  Stream<List<DirectChatRoom>> streamDirectChats(String uid) {
+    return _db
+        .collection(AppConstants.chatsCollection)
+        .where('participants', arrayContains: uid)
+        .snapshots()
+        .map((snap) {
+      final rooms = snap.docs.map(DirectChatRoom.fromFirestore).toList()
+        ..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+      return rooms;
+    });
+  }
+
+  Future<String> ensureDirectChat({
+    required UserProfile me,
+    required DirectoryUser peer,
+  }) async {
+    final chatId = directChatIdFor(me.uid, peer.uid);
+    final ref = _db.collection(AppConstants.chatsCollection).doc(chatId);
+    final snap = await ref.get();
+    final participants = [me.uid, peer.uid]..sort();
+    if (!snap.exists) {
+      await ref.set({
+        'participants': participants,
+        'participantNames': {
+          me.uid: me.fullName.isEmpty ? 'Student' : me.fullName,
+          peer.uid: peer.fullName,
+        },
+        'participantGrades': {
+          me.uid: me.grade ?? 'Student',
+          peer.uid: peer.grade,
+        },
+        'lastMessage': '',
+        'lastSenderId': '',
+        'lastMessageAt': FieldValue.serverTimestamp(),
+      });
+    }
+    return chatId;
+  }
+
+  Stream<List<ChatMessage>> streamDirectMessages(String chatId) {
+    return _db
+        .collection(AppConstants.chatsCollection)
+        .doc(chatId)
+        .collection(AppConstants.messagesSubcollection)
+        .snapshots()
+        .map((snap) {
+      final msgs = snap.docs.map(ChatMessage.fromFirestore).toList()
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      return msgs;
+    });
+  }
+
+  Future<void> sendDirectMessage({
+    required String chatId,
+    required UserProfile sender,
+    required String peerUid,
+    required String peerName,
+    required String peerGrade,
+    required String text,
+  }) async {
+    final cleanText = text.trim();
+    if (cleanText.isEmpty) return;
+
+    final roomRef = _db.collection(AppConstants.chatsCollection).doc(chatId);
+    final msgRef = roomRef.collection(AppConstants.messagesSubcollection).doc();
+    final batch = _db.batch();
+
+    batch.set(msgRef, {
+      'senderId': sender.uid,
+      'senderName': sender.fullName.isEmpty ? 'Student' : sender.fullName,
+      'senderGrade': sender.grade ?? 'Student',
+      'text': cleanText,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    batch.update(roomRef, {
+      'participantNames': {
+        sender.uid: sender.fullName.isEmpty ? 'Student' : sender.fullName,
+        peerUid: peerName,
+      },
+      'participantGrades': {
+        sender.uid: sender.grade ?? 'Student',
+        peerUid: peerGrade,
+      },
+      'lastMessage': cleanText,
+      'lastSenderId': sender.uid,
+      'lastMessageAt': FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+  }
+
+  Future<void> deleteDirectMessage({
+    required String chatId,
+    required String messageId,
+  }) async {
+    await _db
+        .collection(AppConstants.chatsCollection)
+        .doc(chatId)
+        .collection(AppConstants.messagesSubcollection)
+        .doc(messageId)
+        .delete();
+  }
+
+  Stream<GroupChatSummary?> streamGroupSummary({
+    String roomId = AppConstants.globalGroupRoomId,
+  }) {
+    return _db
+        .collection(AppConstants.groupChatsCollection)
+        .doc(roomId)
+        .snapshots()
+        .map((doc) => doc.exists ? GroupChatSummary.fromFirestore(doc) : null);
+  }
+
+  Stream<List<ChatMessage>> streamGroupMessages({
+    String roomId = AppConstants.globalGroupRoomId,
+  }) {
+    return _db
+        .collection(AppConstants.groupChatsCollection)
+        .doc(roomId)
+        .collection(AppConstants.messagesSubcollection)
+        .snapshots()
+        .map((snap) {
+      final msgs = snap.docs.map(ChatMessage.fromFirestore).toList()
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      return msgs;
+    });
+  }
+
+  Future<void> sendGroupMessage({
+    required UserProfile sender,
+    required String text,
+    String roomId = AppConstants.globalGroupRoomId,
+  }) async {
+    final cleanText = text.trim();
+    if (cleanText.isEmpty) return;
+
+    final roomRef =
+        _db.collection(AppConstants.groupChatsCollection).doc(roomId);
+    final msgRef = roomRef.collection(AppConstants.messagesSubcollection).doc();
+    final senderName = sender.fullName.isEmpty ? 'Student' : sender.fullName;
+
+    final batch = _db.batch();
+    batch.set(msgRef, {
+      'senderId': sender.uid,
+      'senderName': senderName,
+      'senderGrade': sender.grade ?? 'Student',
+      'text': cleanText,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    batch.set(roomRef, {
+      'title': 'Mebai Community',
+      'lastMessage': cleanText,
+      'lastSenderName': senderName,
+      'lastMessageAt': FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+  }
+
+  Future<void> deleteGroupMessage({
+    required String messageId,
+    String roomId = AppConstants.globalGroupRoomId,
+  }) async {
+    await _db
+        .collection(AppConstants.groupChatsCollection)
+        .doc(roomId)
+        .collection(AppConstants.messagesSubcollection)
+        .doc(messageId)
+        .delete();
   }
 
   // ---------------------------------------------------------------------------
@@ -103,7 +335,8 @@ class FirestoreService {
     await logActivity(
       uid: uid,
       type: 'progress',
-      title: 'Updated ${subjectId[0].toUpperCase()}${subjectId.substring(1)} progress',
+      title:
+          'Updated ${subjectId[0].toUpperCase()}${subjectId.substring(1)} progress',
       subtitle: '$completedChapters of $totalChapters chapters · $lastTopic',
       subjectId: subjectId,
     );
@@ -144,7 +377,8 @@ class FirestoreService {
       uid: uid,
       type: 'note',
       title: 'Added note: ${title.trim()}',
-      subtitle: 'Saved to ${subjectId[0].toUpperCase()}${subjectId.substring(1)}',
+      subtitle:
+          'Saved to ${subjectId[0].toUpperCase()}${subjectId.substring(1)}',
       subjectId: subjectId,
     );
   }

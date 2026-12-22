@@ -41,9 +41,9 @@ class FloatingGlassBottomNav extends StatelessWidget {
       activeIcon: CupertinoIcons.house_fill,
     ),
     NavTabItem(
-      label: 'Tests',
-      icon: CupertinoIcons.doc_checkmark,
-      activeIcon: CupertinoIcons.doc_checkmark_fill,
+      label: 'Chats',
+      icon: CupertinoIcons.chat_bubble_2,
+      activeIcon: CupertinoIcons.chat_bubble_2_fill,
     ),
     NavTabItem(
       label: 'Study',

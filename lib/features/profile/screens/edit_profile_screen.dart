@@ -23,15 +23,23 @@ class EditProfileScreen extends StatefulWidget {
 class _EditProfileScreenState extends State<EditProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
+  late final TextEditingController _phoneController;
+  late final TextEditingController _schoolController;
+  late final TextEditingController _cityController;
   late final TextEditingController _goalController;
   late String _grade;
   late String _board;
+  late String _section;
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.profile.fullName);
+    _phoneController = TextEditingController(text: widget.profile.phone ?? '');
+    _schoolController =
+        TextEditingController(text: widget.profile.school ?? '');
+    _cityController = TextEditingController(text: widget.profile.city ?? '');
     _goalController = TextEditingController(text: widget.profile.goal ?? '');
     _grade = AppConstants.gradeOptions.contains(widget.profile.grade)
         ? widget.profile.grade!
@@ -39,40 +47,54 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _board = AppConstants.boardOptions.contains(widget.profile.board)
         ? widget.profile.board!
         : AppConstants.boardOptions[0];
+    _section = AppConstants.sectionOptions.contains(widget.profile.section)
+        ? widget.profile.section!
+        : AppConstants.sectionOptions[0];
   }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _phoneController.dispose();
+    _schoolController.dispose();
+    _cityController.dispose();
     _goalController.dispose();
     super.dispose();
   }
+
+  String _normalizePhone(String input) =>
+      input.replaceAll(RegExp(r'[\s\-()]'), '').trim();
 
   Future<void> _save() async {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final firestore = context.read<FirestoreService>();
     final authService = context.read<AuthService>();
+    final messenger = ScaffoldMessenger.of(context);
     setState(() => _saving = true);
     try {
       await authService.updateDisplayName(_nameController.text);
       await firestore.updateUserProfile(
-            uid: widget.profile.uid,
-            fullName: _nameController.text,
-            grade: _grade,
-            board: _board,
-            goal: _goalController.text,
-            profileCompleted: true,
-          );
+        uid: widget.profile.uid,
+        fullName: _nameController.text,
+        phone: _normalizePhone(_phoneController.text),
+        grade: _grade,
+        board: _board,
+        section: _section,
+        school: _schoolController.text,
+        city: _cityController.text,
+        goal: _goalController.text,
+        profileCompleted: true,
+      );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Profile updated.')),
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Profile & directory synced.')),
         );
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           SnackBar(content: Text('Could not update profile: $e')),
         );
       }
@@ -113,7 +135,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     children: [
                       AuthTextField(
                         controller: _nameController,
-                        label: 'Full name',
+                        label: 'Full name *',
                         prefixIcon: CupertinoIcons.person,
                         textCapitalization: TextCapitalization.words,
                         validator: (v) {
@@ -123,40 +145,110 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           return null;
                         },
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 12),
+                      AuthTextField(
+                        controller: _phoneController,
+                        label: 'Phone number * (private)',
+                        hint: '+91 98765 43210',
+                        prefixIcon: CupertinoIcons.phone,
+                        keyboardType: TextInputType.phone,
+                        validator: (v) {
+                          final clean = _normalizePhone(v ?? '');
+                          if (!AppConstants.phoneDigitsRegex.hasMatch(clean)) {
+                            return 'Enter a valid 10–15 digit phone number.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: _grade,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Class *',
+                              ),
+                              items: AppConstants.gradeOptions
+                                  .map(
+                                    (g) => DropdownMenuItem(
+                                      value: g,
+                                      child: Text(
+                                        g,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (val) {
+                                if (val != null) setState(() => _grade = val);
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: _board,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Board *',
+                              ),
+                              items: AppConstants.boardOptions
+                                  .map(
+                                    (b) => DropdownMenuItem(
+                                      value: b,
+                                      child: Text(
+                                        b,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (val) {
+                                if (val != null) setState(() => _board = val);
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
-                        initialValue: _grade,
+                        initialValue: _section,
                         decoration: const InputDecoration(
-                          labelText: 'Class / Track',
-                          prefixIcon: Icon(CupertinoIcons.book, size: 18),
+                          labelText: 'Stream / Section',
+                          prefixIcon: Icon(CupertinoIcons.layers, size: 17),
                         ),
-                        items: AppConstants.gradeOptions
+                        items: AppConstants.sectionOptions
                             .map(
-                              (g) => DropdownMenuItem(value: g, child: Text(g)),
+                              (s) => DropdownMenuItem(value: s, child: Text(s)),
                             )
                             .toList(),
                         onChanged: (val) {
-                          if (val != null) setState(() => _grade = val);
+                          if (val != null) setState(() => _section = val);
                         },
                       ),
-                      const SizedBox(height: 14),
-                      DropdownButtonFormField<String>(
-                        initialValue: _board,
-                        decoration: const InputDecoration(
-                          labelText: 'Academic Board',
-                          prefixIcon:
-                              Icon(CupertinoIcons.building_2_fill, size: 18),
-                        ),
-                        items: AppConstants.boardOptions
-                            .map(
-                              (b) => DropdownMenuItem(value: b, child: Text(b)),
-                            )
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) setState(() => _board = val);
-                        },
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AuthTextField(
+                              controller: _schoolController,
+                              label: 'School (optional)',
+                              textCapitalization: TextCapitalization.words,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: AuthTextField(
+                              controller: _cityController,
+                              label: 'City (optional)',
+                              textCapitalization: TextCapitalization.words,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 12),
                       AuthTextField(
                         controller: _goalController,
                         label: 'Study goal',

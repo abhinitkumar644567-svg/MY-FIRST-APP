@@ -51,7 +51,7 @@ class AuthController extends ChangeNotifier {
     } on AuthFailure catch (e) {
       _errorMessage = e.message;
       return false;
-    } catch (e) {
+    } catch (_) {
       _errorMessage = 'Something went wrong while signing in. Please try again.';
       return false;
     } finally {
@@ -61,6 +61,13 @@ class AuthController extends ChangeNotifier {
 
   Future<bool> registerWithEmail({
     required String fullName,
+    required String phone,
+    required String grade,
+    required String board,
+    String? section,
+    String? school,
+    String? city,
+    String? goal,
     required String email,
     required String password,
   }) async {
@@ -68,6 +75,13 @@ class AuthController extends ChangeNotifier {
     try {
       await _authService.registerWithEmail(
         fullName: fullName,
+        phone: phone,
+        grade: grade,
+        board: board,
+        section: section,
+        school: school,
+        city: city,
+        goal: goal,
         email: email,
         password: password,
       );
@@ -79,7 +93,7 @@ class AuthController extends ChangeNotifier {
     } on AuthFailure catch (e) {
       _errorMessage = e.message;
       return false;
-    } catch (e) {
+    } catch (_) {
       _errorMessage = 'Could not create your account. Please try again.';
       return false;
     } finally {
@@ -97,7 +111,7 @@ class AuthController extends ChangeNotifier {
     } on AuthFailure catch (e) {
       _errorMessage = e.message;
       return false;
-    } catch (e) {
+    } catch (_) {
       _errorMessage = 'Google sign-in failed. Please try again.';
       return false;
     } finally {
@@ -125,8 +139,12 @@ class AuthController extends ChangeNotifier {
   Future<bool> completeProfileSetup({
     required String uid,
     required String fullName,
+    required String phone,
     required String grade,
     required String board,
+    String? section,
+    String? school,
+    String? city,
     String? goal,
   }) async {
     _setBusy(true);
@@ -135,8 +153,12 @@ class AuthController extends ChangeNotifier {
       await _firestoreService.updateUserProfile(
         uid: uid,
         fullName: fullName,
+        phone: phone,
         grade: grade,
         board: board,
+        section: section,
+        school: school,
+        city: city,
         goal: goal,
         profileCompleted: true,
       );
@@ -147,7 +169,7 @@ class AuthController extends ChangeNotifier {
         subtitle: '$grade · $board',
       );
       return true;
-    } catch (e) {
+    } catch (_) {
       _errorMessage = 'Could not save your profile right now. Please retry.';
       return false;
     } finally {

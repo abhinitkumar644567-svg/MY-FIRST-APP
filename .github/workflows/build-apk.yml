@@ -10,10 +10,10 @@ on:
   workflow_dispatch:
     inputs:
       defer_auth:
-        description: "Bypass Firebase Auth gate for preview APK (set false after Firebase is configured)"
+        description: "Bypass Firebase Auth gate for preview APK (keep false for live Firebase Auth)"
         required: false
         type: boolean
-        default: true
+        default: false
       ai_endpoint:
         description: "Optional HTTPS AI study assistant endpoint (NTPS_AI_ENDPOINT)"
         required: false
@@ -69,7 +69,7 @@ jobs:
           INPUT_AI_ENDPOINT: ${{ inputs.ai_endpoint }}
           SECRET_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          DEFER_AUTH_VALUE="${INPUT_DEFER_AUTH:-true}"
+          DEFER_AUTH_VALUE="${INPUT_DEFER_AUTH:-false}"
           ARGS=(--release "--dart-define=DEFER_AUTH=${DEFER_AUTH_VALUE}")
           if [ -n "${INPUT_AI_ENDPOINT}" ]; then
             ARGS+=("--dart-define=NTPS_AI_ENDPOINT=${INPUT_AI_ENDPOINT}")

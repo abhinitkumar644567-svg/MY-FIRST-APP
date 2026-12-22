@@ -1,18 +1,25 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/ntps_logo.dart';
+import '../../../core/widgets/primary_button.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/firestore_service.dart';
 import '../../home/screens/main_shell_screen.dart';
+import '../services/auth_controller.dart';
 import 'login_screen.dart';
 import 'profile_setup_screen.dart';
 
-/// Listens to Firebase `authStateChanges()` and Firestore `users/{uid}` to
-/// route seamlessly between Login, Profile Setup, and the Home Shell.
+/// Strict Firebase authentication & profile gate.
+/// 1. Unauthenticated -> LoginScreen
+/// 2. Account suspended/disabled -> Blocked status screen
+/// 3. Incomplete profile (missing name/phone/class) -> ProfileSetupScreen
+/// 4. Complete active profile -> MainShellScreen
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
@@ -30,9 +37,9 @@ class AuthGate extends StatelessWidget {
 
         final user = authSnapshot.data;
         if (user == null) {
-          return AnimatedSwitcher(
-            duration: const Duration(milliseconds: 300),
-            child: const LoginScreen(key: ValueKey('login')),
+          return const AnimatedSwitcher(
+            duration: Duration(milliseconds: 300),
+            child: LoginScreen(key: ValueKey('login')),
           );
         }
 
@@ -52,6 +59,10 @@ class AuthGate extends StatelessWidget {
             }
 
             final profile = profileSnapshot.data;
+            if (profile != null && !profile.isActive) {
+              return _SuspendedAccountView(email: user.email ?? '');
+            }
+
             if (profile == null || !profile.isComplete) {
               return ProfileSetupScreen(
                 key: ValueKey('setup_${user.uid}'),
@@ -73,6 +84,63 @@ class AuthGate extends StatelessWidget {
   }
 }
 
+class _SuspendedAccountView extends StatelessWidget {
+  const _SuspendedAccountView({required this.email});
+
+  final String email;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: AmbientBackdrop(
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: GlassSurface(
+                  borderRadius: 28,
+                  padding: const EdgeInsets.all(26),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        CupertinoIcons.shield_slash_fill,
+                        size: 48,
+                        color: context.colors.error,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Account Restricted',
+                        style: context.textStyles.headlineMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Your account ($email) is currently inactive or suspended. '
+                        'Please contact Mebai support for assistance.',
+                        textAlign: TextAlign.center,
+                        style: context.textStyles.bodyMedium,
+                      ),
+                      const SizedBox(height: 22),
+                      PrimaryButton(
+                        label: 'Sign Out',
+                        onPressed: () =>
+                            context.read<AuthController>().signOut(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SplashLoadingView extends StatelessWidget {
   const _SplashLoadingView();
 
@@ -85,11 +153,13 @@ class _SplashLoadingView extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              NtpsLogo(size: 64),
+              NtpsLogo(size: 72),
+              SizedBox(height: 18),
+              MebaiWordmark(fontSize: 24),
               SizedBox(height: 22),
               SizedBox(
-                width: 24,
-                height: 24,
+                width: 22,
+                height: 22,
                 child: CircularProgressIndicator(strokeWidth: 2.2),
               ),
             ],

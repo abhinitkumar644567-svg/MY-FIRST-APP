@@ -4,13 +4,14 @@ import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/ios_bottom_nav.dart';
 import '../../../models/user_profile.dart';
 import '../../ai_chat/screens/ai_chat_screen.dart';
+import '../../chat/screens/chats_screen.dart';
 import '../../profile/screens/profile_screen.dart';
 import '../../study/screens/study_screen.dart';
-import '../../tests/screens/tests_screen.dart';
 import 'home_screen.dart';
 
 /// Main authenticated application shell with preserved tab state and floating
-/// translucent Liquid Glass bottom navigation bar.
+/// translucent Liquid Glass bottom navigation bar:
+/// Home | Chats | Study | Mebai AI | Profile
 class MainShellScreen extends StatefulWidget {
   const MainShellScreen({super.key, required this.userProfile});
 
@@ -35,7 +36,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
         profile: widget.userProfile,
         onNavigateTab: _selectTab,
       ),
-      TestsScreen(profile: widget.userProfile),
+      ChatsScreen(profile: widget.userProfile),
       StudyScreen(profile: widget.userProfile),
       AiChatScreen(profile: widget.userProfile),
       ProfileScreen(profile: widget.userProfile),

@@ -7,6 +7,11 @@ abstract final class AppConstants {
 
   // Firestore collections
   static const String usersCollection = 'users';
+  static const String userDirectoryCollection = 'userDirectory';
+  static const String chatsCollection = 'chats';
+  static const String groupChatsCollection = 'groupChats';
+  static const String messagesSubcollection = 'messages';
+  static const String globalGroupRoomId = 'main';
   static const String progressSubcollection = 'progress';
   static const String notesSubcollection = 'notes';
   static const String activitySubcollection = 'activity';
@@ -65,8 +70,20 @@ abstract final class AppConstants {
     'Other',
   ];
 
+  // Stream / section options
+  static const List<String> sectionOptions = [
+    'General',
+    'Science (PCM)',
+    'Science (PCB)',
+    'Commerce',
+    'Arts / Humanities',
+  ];
+
   // Email validation regex
   static final RegExp emailRegex = RegExp(
     r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$',
   );
+
+  // Phone validation regex (accepts optional +, spaces, hyphens, 10-15 digits)
+  static final RegExp phoneDigitsRegex = RegExp(r'^\+?\d{10,15}$');
 }

@@ -10,7 +10,8 @@ import '../../../models/user_profile.dart';
 import '../services/auth_controller.dart';
 import '../widgets/auth_widgets.dart';
 
-/// Shown automatically after authentication when a student's profile is incomplete.
+/// Mandatory onboarding screen displayed by AuthGate when an authenticated
+/// student (e.g., Google Sign-In) is missing name, phone number, or class.
 class ProfileSetupScreen extends StatefulWidget {
   const ProfileSetupScreen({
     super.key,
@@ -32,10 +33,14 @@ class ProfileSetupScreen extends StatefulWidget {
 class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
+  late final TextEditingController _phoneController;
+  late final TextEditingController _schoolController;
+  late final TextEditingController _cityController;
   late final TextEditingController _goalController;
 
   late String _selectedGrade;
   late String _selectedBoard;
+  late String _selectedSection;
 
   @override
   void initState() {
@@ -44,20 +49,47 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         ? widget.initialProfile!.fullName
         : widget.fallbackName;
     _nameController = TextEditingController(text: initialName);
+    _phoneController = TextEditingController(
+      text: widget.initialProfile?.phone ?? '',
+    );
+    _schoolController = TextEditingController(
+      text: widget.initialProfile?.school ?? '',
+    );
+    _cityController = TextEditingController(
+      text: widget.initialProfile?.city ?? '',
+    );
     _goalController = TextEditingController(
       text: widget.initialProfile?.goal ?? '',
     );
-    _selectedGrade =
-        widget.initialProfile?.grade ?? AppConstants.gradeOptions[3];
-    _selectedBoard = widget.initialProfile?.board ?? AppConstants.boardOptions[0];
+    _selectedGrade = AppConstants.gradeOptions.contains(
+      widget.initialProfile?.grade,
+    )
+        ? widget.initialProfile!.grade!
+        : AppConstants.gradeOptions[3];
+    _selectedBoard = AppConstants.boardOptions.contains(
+      widget.initialProfile?.board,
+    )
+        ? widget.initialProfile!.board!
+        : AppConstants.boardOptions[0];
+    _selectedSection = AppConstants.sectionOptions.contains(
+      widget.initialProfile?.section,
+    )
+        ? widget.initialProfile!.section!
+        : AppConstants.sectionOptions[0];
   }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _phoneController.dispose();
+    _schoolController.dispose();
+    _cityController.dispose();
     _goalController.dispose();
     super.dispose();
   }
+
+  String _normalizePhone(String input) =>
+      input.replaceAll(RegExp(r'[\s\-()]'), '').trim();
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
@@ -66,8 +98,12 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     await auth.completeProfileSetup(
       uid: widget.uid,
       fullName: _nameController.text,
+      phone: _normalizePhone(_phoneController.text),
       grade: _selectedGrade,
       board: _selectedBoard,
+      section: _selectedSection,
+      school: _schoolController.text,
+      city: _cityController.text,
       goal: _goalController.text,
     );
   }
@@ -83,11 +119,11 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const AuthHeader(
-              title: 'Personalize your hub',
+              title: 'Complete your profile',
               subtitle:
-                  'Tell us a bit about your academic track so Mebai can tailor your experience.',
+                  'Add your name, private phone number, and class to unlock Mebai chats and study tracking.',
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
             if (auth.errorMessage != null)
               InlineErrorBanner(
                 message: auth.errorMessage!,
@@ -95,7 +131,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
               ),
             AuthTextField(
               controller: _nameController,
-              label: 'Student name',
+              label: 'Student name *',
               hint: 'Enter your full name',
               prefixIcon: CupertinoIcons.person,
               textCapitalization: TextCapitalization.words,
@@ -106,11 +142,27 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                 return null;
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            AuthTextField(
+              controller: _phoneController,
+              label: 'Phone number * (kept private)',
+              hint: '+91 98765 43210',
+              prefixIcon: CupertinoIcons.phone,
+              keyboardType: TextInputType.phone,
+              validator: (value) {
+                final clean = _normalizePhone(value ?? '');
+                if (clean.isEmpty) return 'Enter your phone number.';
+                if (!AppConstants.phoneDigitsRegex.hasMatch(clean)) {
+                  return 'Enter a valid 10–15 digit phone number.';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 14),
             Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 8),
+              padding: const EdgeInsets.only(left: 4, bottom: 7),
               child: Text(
-                'Current class / track',
+                'Current class / track *',
                 style: context.textStyles.labelMedium?.copyWith(
                   color: context.glass.textSecondary,
                 ),
@@ -129,11 +181,9 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                   selectedColor: context.colors.primary,
                   backgroundColor: context.glass.cardMuted,
                   labelStyle: TextStyle(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: selected
-                        ? Colors.white
-                        : context.colors.onSurface,
+                    color: selected ? Colors.white : context.colors.onSurface,
                   ),
                   side: BorderSide(
                     color: selected
@@ -146,62 +196,86 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                 );
               }).toList(),
             ),
-            const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 8),
-              child: Text(
-                'Board',
-                style: context.textStyles.labelMedium?.copyWith(
-                  color: context.glass.textSecondary,
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _selectedBoard,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Board *'),
+                    items: AppConstants.boardOptions
+                        .map(
+                          (b) => DropdownMenuItem(
+                            value: b,
+                            child: Text(b, overflow: TextOverflow.ellipsis),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) setState(() => _selectedBoard = val);
+                    },
+                  ),
                 ),
-              ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _selectedSection,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Stream'),
+                    items: AppConstants.sectionOptions
+                        .map(
+                          (s) => DropdownMenuItem(
+                            value: s,
+                            child: Text(s, overflow: TextOverflow.ellipsis),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) setState(() => _selectedSection = val);
+                    },
+                  ),
+                ),
+              ],
             ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: AppConstants.boardOptions.map((board) {
-                final selected = board == _selectedBoard;
-                return ChoiceChip(
-                  label: Text(board),
-                  selected: selected,
-                  showCheckmark: false,
-                  onSelected: (_) => setState(() => _selectedBoard = board),
-                  selectedColor: context.colors.primary.withValues(alpha: 0.14),
-                  backgroundColor: context.glass.cardMuted,
-                  labelStyle: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: selected
-                        ? context.colors.primary
-                        : context.colors.onSurface,
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: AuthTextField(
+                    controller: _schoolController,
+                    label: 'School (optional)',
+                    hint: 'School name',
+                    textCapitalization: TextCapitalization.words,
                   ),
-                  side: BorderSide(
-                    color: selected
-                        ? context.colors.primary.withValues(alpha: 0.45)
-                        : context.glass.cardBorder,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: AuthTextField(
+                    controller: _cityController,
+                    label: 'City (optional)',
+                    hint: 'City',
+                    textCapitalization: TextCapitalization.words,
                   ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                );
-              }).toList(),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             AuthTextField(
               controller: _goalController,
-              label: 'Study focus (optional)',
-              hint: 'e.g., Board exams above 95% or daily revision',
+              label: 'Study goal (optional)',
+              hint: 'e.g., Board exams above 95%',
               prefixIcon: CupertinoIcons.flag,
               textInputAction: TextInputAction.done,
               onFieldSubmitted: (_) => _submit(),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 22),
             PrimaryButton(
               label: 'Continue to Mebai',
               isLoading: auth.isBusy,
               onPressed: auth.isBusy ? null : _submit,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Center(
               child: TextButton(
                 onPressed: auth.isBusy ? null : auth.signOut,

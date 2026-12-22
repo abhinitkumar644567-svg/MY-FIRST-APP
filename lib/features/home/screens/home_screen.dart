@@ -15,6 +15,7 @@ import '../../../services/local_prefs_service.dart';
 import '../../study/screens/notes_screen.dart';
 import '../../study/screens/subject_detail_screen.dart';
 import '../../tests/screens/test_detail_screen.dart';
+import '../../tests/screens/tests_screen.dart';
 import '../widgets/empty_hub_animation.dart';
 import '../widgets/feed_sections.dart';
 import '../widgets/home_header.dart';
@@ -266,6 +267,36 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _openTestsPage() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (pageCtx) => Scaffold(
+          backgroundColor: Colors.transparent,
+          body: AmbientBackdrop(
+            child: Column(
+              children: [
+                SafeArea(
+                  bottom: false,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 8, top: 4),
+                      child: IconButton(
+                        onPressed: () => Navigator.of(pageCtx).pop(),
+                        icon: const Icon(CupertinoIcons.chevron_back),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(child: TestsScreen(profile: widget.profile)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final firestore = context.read<FirestoreService>();
@@ -359,8 +390,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       const SizedBox(height: 12),
                                       QuickAccessGrid(
                                         compact: true,
-                                        onTestsTap: () =>
-                                            widget.onNavigateTab(1),
+                                        onTestsTap: _openTestsPage,
                                         onStudyTap: () =>
                                             widget.onNavigateTab(2),
                                         onNotesTap: _openNotes,
@@ -425,7 +455,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   const SectionHeader(title: 'Quick Access'),
                                   const SizedBox(height: 12),
                                   QuickAccessGrid(
-                                    onTestsTap: () => widget.onNavigateTab(1),
+                                    onTestsTap: _openTestsPage,
                                     onStudyTap: () => widget.onNavigateTab(2),
                                     onNotesTap: _openNotes,
                                     onAiTap: () => widget.onNavigateTab(3),
@@ -457,7 +487,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     SectionHeader(
                                       title: 'Upcoming Tests',
                                       actionLabel: 'See all',
-                                      onAction: () => widget.onNavigateTab(1),
+                                      onAction: _openTestsPage,
                                     ),
                                     const SizedBox(height: 12),
                                     UpcomingTestsSection(
@@ -465,7 +495,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                           ? upcoming
                                           : tests,
                                       onTestTap: _openTest,
-                                      onViewAll: () => widget.onNavigateTab(1),
+                                      onViewAll: _openTestsPage,
                                     ),
                                   ],
                                   if (activity.isNotEmpty) ...[

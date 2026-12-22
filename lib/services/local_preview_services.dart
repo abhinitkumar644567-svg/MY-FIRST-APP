@@ -3,26 +3,28 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../core/constants/app_constants.dart';
+import '../models/chat_models.dart';
 import '../models/study_models.dart';
 import '../models/user_profile.dart';
 import 'auth_service.dart';
 import 'firestore_service.dart';
 
 /// In-memory service implementations used ONLY when compiled with
-/// `--dart-define=DEFER_AUTH=true` so the APK opens directly to the NTPS UI
-/// without crashing on uninitialized Firebase instances.
+/// `--dart-define=DEFER_AUTH=true` or during widget tests.
 class LocalPreviewFirestoreService implements FirestoreService {
   LocalPreviewFirestoreService()
       : _profile = UserProfile(
           uid: previewUid,
           fullName: 'Student',
           email: 'Preview mode (Auth deferred)',
+          phone: '+910000000000',
           createdAt: DateTime.now(),
           lastLogin: DateTime.now(),
           role: AppConstants.defaultRole,
           accountStatus: AppConstants.defaultAccountStatus,
           grade: 'Class 12',
           board: 'CBSE',
+          section: 'General',
           goal: 'Authentication is deferred for this APK preview build.',
           profileCompleted: true,
         );
@@ -35,6 +37,11 @@ class LocalPreviewFirestoreService implements FirestoreService {
   final List<TestAttempt> _attempts = [];
   final List<ActivityItem> _activity = [];
   final List<AiChatMessage> _aiMessages = [];
+  final List<DirectoryUser> _directory = [];
+  final Map<String, DirectChatRoom> _directRooms = {};
+  final Map<String, List<ChatMessage>> _directMessages = {};
+  final List<ChatMessage> _groupMessages = [];
+  GroupChatSummary? _groupSummary;
   int _idCounter = 1;
 
   final _profileCtrl = StreamController<UserProfile?>.broadcast();
@@ -44,6 +51,11 @@ class LocalPreviewFirestoreService implements FirestoreService {
   final _attemptsCtrl = StreamController<List<TestAttempt>>.broadcast();
   final _activityCtrl = StreamController<List<ActivityItem>>.broadcast();
   final _aiCtrl = StreamController<List<AiChatMessage>>.broadcast();
+  final _dirCtrl = StreamController<List<DirectoryUser>>.broadcast();
+  final _roomsCtrl = StreamController<List<DirectChatRoom>>.broadcast();
+  final _directMsgCtrl = StreamController<String>.broadcast();
+  final _groupMsgCtrl = StreamController<List<ChatMessage>>.broadcast();
+  final _groupSummaryCtrl = StreamController<GroupChatSummary?>.broadcast();
 
   String _nextId(String prefix) => '${prefix}_${_idCounter++}';
 
@@ -72,22 +84,163 @@ class LocalPreviewFirestoreService implements FirestoreService {
   Future<void> updateUserProfile({
     required String uid,
     required String fullName,
+    String? phone,
     String? grade,
     String? board,
+    String? section,
+    String? school,
+    String? city,
     String? goal,
     String? profileImage,
     bool? profileCompleted,
   }) async {
     _profile = _profile.copyWith(
       fullName: fullName.trim(),
+      phone: phone?.trim(),
       grade: grade?.trim(),
       board: board?.trim(),
+      section: section?.trim(),
+      school: school?.trim(),
+      city: city?.trim(),
       goal: goal?.trim(),
       profileImage: profileImage?.trim(),
       profileCompleted: profileCompleted,
       lastLogin: DateTime.now(),
     );
     _profileCtrl.add(_profile);
+  }
+
+  @override
+  Stream<List<DirectoryUser>> streamUserDirectory() async* {
+    yield List.unmodifiable(_directory);
+    yield* _dirCtrl.stream;
+  }
+
+  @override
+  Stream<List<DirectChatRoom>> streamDirectChats(String uid) async* {
+    List<DirectChatRoom> list() => _directRooms.values.toList()
+      ..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+    yield list();
+    yield* _roomsCtrl.stream.map((_) => list());
+  }
+
+  @override
+  Future<String> ensureDirectChat({
+    required UserProfile me,
+    required DirectoryUser peer,
+  }) async {
+    final chatId = FirestoreService.directChatIdFor(me.uid, peer.uid);
+    _directRooms.putIfAbsent(
+      chatId,
+      () => DirectChatRoom(
+        chatId: chatId,
+        participants: [me.uid, peer.uid]..sort(),
+        participantNames: {me.uid: me.fullName, peer.uid: peer.fullName},
+        participantGrades: {me.uid: me.grade ?? 'Student', peer.uid: peer.grade},
+        lastMessageAt: DateTime.now(),
+      ),
+    );
+    _roomsCtrl.add(_directRooms.values.toList());
+    return chatId;
+  }
+
+  @override
+  Stream<List<ChatMessage>> streamDirectMessages(String chatId) async* {
+    yield List.unmodifiable(_directMessages[chatId] ?? const []);
+    yield* _directMsgCtrl.stream
+        .where((id) => id == chatId)
+        .map((_) => List.unmodifiable(_directMessages[chatId] ?? const []));
+  }
+
+  @override
+  Future<void> sendDirectMessage({
+    required String chatId,
+    required UserProfile sender,
+    required String peerUid,
+    required String peerName,
+    required String peerGrade,
+    required String text,
+  }) async {
+    final msg = ChatMessage(
+      id: _nextId('dm'),
+      senderId: sender.uid,
+      senderName: sender.fullName,
+      senderGrade: sender.grade ?? 'Student',
+      text: text.trim(),
+      createdAt: DateTime.now(),
+    );
+    _directMessages.putIfAbsent(chatId, () => []).add(msg);
+    _directRooms[chatId] = DirectChatRoom(
+      chatId: chatId,
+      participants: [sender.uid, peerUid]..sort(),
+      participantNames: {sender.uid: sender.fullName, peerUid: peerName},
+      participantGrades: {sender.uid: sender.grade ?? 'Student', peerUid: peerGrade},
+      lastMessage: msg.text,
+      lastSenderId: sender.uid,
+      lastMessageAt: msg.createdAt,
+    );
+    _directMsgCtrl.add(chatId);
+    _roomsCtrl.add(_directRooms.values.toList());
+  }
+
+  @override
+  Future<void> deleteDirectMessage({
+    required String chatId,
+    required String messageId,
+  }) async {
+    _directMessages[chatId]?.removeWhere((m) => m.id == messageId);
+    _directMsgCtrl.add(chatId);
+  }
+
+  @override
+  Stream<GroupChatSummary?> streamGroupSummary({
+    String roomId = AppConstants.globalGroupRoomId,
+  }) async* {
+    yield _groupSummary;
+    yield* _groupSummaryCtrl.stream;
+  }
+
+  @override
+  Stream<List<ChatMessage>> streamGroupMessages({
+    String roomId = AppConstants.globalGroupRoomId,
+  }) async* {
+    yield List.unmodifiable(_groupMessages);
+    yield* _groupMsgCtrl.stream;
+  }
+
+  @override
+  Future<void> sendGroupMessage({
+    required UserProfile sender,
+    required String text,
+    String roomId = AppConstants.globalGroupRoomId,
+  }) async {
+    final msg = ChatMessage(
+      id: _nextId('gm'),
+      senderId: sender.uid,
+      senderName: sender.fullName,
+      senderGrade: sender.grade ?? 'Student',
+      text: text.trim(),
+      createdAt: DateTime.now(),
+    );
+    _groupMessages.add(msg);
+    _groupSummary = GroupChatSummary(
+      roomId: roomId,
+      title: 'Mebai Community',
+      lastMessage: msg.text,
+      lastSenderName: msg.senderName,
+      lastMessageAt: msg.createdAt,
+    );
+    _groupMsgCtrl.add(List.unmodifiable(_groupMessages));
+    _groupSummaryCtrl.add(_groupSummary);
+  }
+
+  @override
+  Future<void> deleteGroupMessage({
+    required String messageId,
+    String roomId = AppConstants.globalGroupRoomId,
+  }) async {
+    _groupMessages.removeWhere((m) => m.id == messageId);
+    _groupMsgCtrl.add(List.unmodifiable(_groupMessages));
   }
 
   @override
@@ -317,6 +470,13 @@ class LocalPreviewAuthService implements AuthService {
   @override
   Future<UserCredential> registerWithEmail({
     required String fullName,
+    required String phone,
+    required String grade,
+    required String board,
+    String? section,
+    String? school,
+    String? city,
+    String? goal,
     required String email,
     required String password,
   }) async {
@@ -349,6 +509,9 @@ class LocalPreviewAuthService implements AuthService {
       'Authentication is deferred in this preview build.',
     );
   }
+
+  @override
+  Future<void> sendEmailVerification() async {}
 
   @override
   Future<void> updateDisplayName(String fullName) async {}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "980773868063",
+    "project_id": "planning-with-ai-a815d",
+    "storage_bucket": "planning-with-ai-a815d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:980773868063:android:dda4a9d4c6696dcae7fb2a",
+        "android_client_info": {
+          "package_name": "com.ntps.studyhub.ntps_study_hub"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDb_hz0FLZ0lM4tRJoKtVVZdgWTGGeat9E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

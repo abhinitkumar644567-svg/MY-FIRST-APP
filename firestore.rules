@@ -10,6 +10,7 @@ rules_version = '2';
 //   - uid: string (required, immutable, must equal path {uid} and request.auth.uid)
 //   - fullName: string (required, 0..120 chars; empty allowed before Google profile setup)
 //   - email: string (required, immutable for owner, <= 254 chars, valid email format)
+//   - phone: string | null (optional, 0..24 chars)
 //   - profileImage: string | null (optional, http/https URL <= 2048 chars or empty/null)
 //   - createdAt: timestamp (required, immutable, must equal request.time on create)
 //   - lastLogin: timestamp (required, must equal request.time on create and owner update)
@@ -19,8 +20,61 @@ rules_version = '2';
 //                            enum ['active', 'suspended', 'disabled']; only token admin may modify)
 //   - grade: string | null (optional, 0..60 chars)
 //   - board: string | null (optional, 0..60 chars)
+//   - section: string | null (optional, 0..60 chars)
+//   - school: string | null (optional, 0..120 chars)
+//   - city: string | null (optional, 0..80 chars)
 //   - goal: string | null (optional, 0..300 chars)
 //   - profileCompleted: bool (required)
+//
+// Collection: userDirectory/{uid}
+// Document ID: Firebase Auth UID (public non-PII identity for chat discovery)
+// Strictly forbids phone, email, school, city, goal, or any extra keys.
+// Fields:
+//   - uid: string (required, immutable, must equal path {uid} and request.auth.uid)
+//   - fullName: string (required, 1..120 chars)
+//   - profileImage: string | null (optional, http/https URL <= 2048 chars or empty/null)
+//   - grade: string (required, 0..60 chars)
+//   - board: string (required, 0..60 chars)
+//   - section: string (required, 0..60 chars)
+//   - accountStatus: string (required, enum ['active', 'suspended', 'disabled'];
+//                            MUST be 'active' on owner create and unchanged on owner update)
+//   - lastSeen: timestamp (required, must equal request.time)
+//
+// Collection: chats/{chatId}
+// Document ID: Deterministic sorted pair `${uidA}_${uidB}` where uidA < uidB
+// Fields:
+//   - participants: list (required, immutable, size 2, distinct strings 1..128 chars, sorted)
+//   - participantNames: map (required, <= 2 entries, keys subset of participants, string values 0..120 chars)
+//   - participantGrades: map (required, <= 2 entries, keys subset of participants, string values 0..60 chars)
+//   - lastMessage: string (required, 0..2000 chars)
+//   - lastSenderId: string (required, 0..128 chars; '' or auth.uid on create, auth.uid on update)
+//   - lastMessageAt: timestamp (required, must equal request.time)
+//
+// Subcollection: chats/{chatId}/messages/{messageId}
+// Document ID: Auto-generated message ID (immutable messages; sender may delete own)
+// Fields:
+//   - senderId: string (required, must equal request.auth.uid)
+//   - senderName: string (required, 1..120 chars)
+//   - senderGrade: string (required, 0..60 chars)
+//   - text: string (required, 1..2000 chars)
+//   - createdAt: timestamp (required, must equal request.time)
+//
+// Collection: groupChats/{roomId}
+// Document ID: Global community room ('main') or admin-managed room ID
+// Fields:
+//   - title: string (required, 1..120 chars)
+//   - lastMessage: string (required, 0..2000 chars)
+//   - lastSenderName: string (required, 0..120 chars)
+//   - lastMessageAt: timestamp (required, must equal request.time)
+//
+// Subcollection: groupChats/{roomId}/messages/{messageId}
+// Document ID: Auto-generated message ID (immutable messages; sender or admin may delete)
+// Fields:
+//   - senderId: string (required, must equal request.auth.uid)
+//   - senderName: string (required, 1..120 chars)
+//   - senderGrade: string (required, 0..60 chars)
+//   - text: string (required, 1..2000 chars)
+//   - createdAt: timestamp (required, must equal request.time)
 //
 // Subcollection: users/{uid}/progress/{subjectId}
 // Document ID: Subject identifier (matches `subjectId` field)
@@ -206,6 +260,24 @@ service cloud.firestore {
              isValidUrl(data[field]);
     }
 
+    // Check if the signed-in user participates in an existing 1-to-1 chat room.
+    function isChatParticipant(chatId) {
+      return isAuthenticated() &&
+             exists(/databases/$(database)/documents/chats/$(chatId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+    }
+
+    // Validate a participant-keyed string map (e.g., participantNames, participantGrades).
+    function isValidParticipantMap(mapData, participants, minLen, maxLen) {
+      return mapData is map &&
+             mapData.size() <= 2 &&
+             mapData.keys().hasOnly(participants) &&
+             (!(participants[0] in mapData) ||
+              isValidStringRange(mapData[participants[0]], minLen, maxLen)) &&
+             (!(participants[1] in mapData) ||
+              isValidStringRange(mapData[participants[1]], minLen, maxLen));
+    }
+
     // ===============================================================
     // Domain Validators (invoked in BOTH create and update rules)
     // ===============================================================
@@ -225,6 +297,7 @@ service cloud.firestore {
         'uid',
         'fullName',
         'email',
+        'phone',
         'profileImage',
         'createdAt',
         'lastLogin',
@@ -232,6 +305,9 @@ service cloud.firestore {
         'accountStatus',
         'grade',
         'board',
+        'section',
+        'school',
+        'city',
         'goal',
         'profileCompleted'
       ];
@@ -241,6 +317,7 @@ service cloud.firestore {
              isValidStringRange(data.fullName, 0, 120) &&
              data.email is string && data.email.size() <= 254 &&
              (data.email.size() == 0 || isValidEmail(data.email)) &&
+             isValidNullableString(data, 'phone', 0, 24) &&
              isValidNullableUrl(data, 'profileImage') &&
              data.createdAt is timestamp &&
              data.lastLogin is timestamp &&
@@ -248,8 +325,94 @@ service cloud.firestore {
              data.accountStatus in ['active', 'suspended', 'disabled'] &&
              isValidNullableString(data, 'grade', 0, 60) &&
              isValidNullableString(data, 'board', 0, 60) &&
+             isValidNullableString(data, 'section', 0, 60) &&
+             isValidNullableString(data, 'school', 0, 120) &&
+             isValidNullableString(data, 'city', 0, 80) &&
              isValidNullableString(data, 'goal', 0, 300) &&
              data.profileCompleted is bool;
+    }
+
+    function isValidUserDirectory(data, uid) {
+      let required = [
+        'uid',
+        'fullName',
+        'grade',
+        'board',
+        'section',
+        'accountStatus',
+        'lastSeen'
+      ];
+      let allowed = [
+        'uid',
+        'fullName',
+        'profileImage',
+        'grade',
+        'board',
+        'section',
+        'accountStatus',
+        'lastSeen'
+      ];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             data.uid is string && data.uid == uid &&
+             isValidStringRange(data.fullName, 1, 120) &&
+             isValidNullableUrl(data, 'profileImage') &&
+             isValidStringRange(data.grade, 0, 60) &&
+             isValidStringRange(data.board, 0, 60) &&
+             isValidStringRange(data.section, 0, 60) &&
+             data.accountStatus in ['active', 'suspended', 'disabled'] &&
+             data.lastSeen is timestamp &&
+             data.lastSeen == request.time;
+    }
+
+    function isValidDirectChat(data, chatId) {
+      let fields = [
+        'participants',
+        'participantNames',
+        'participantGrades',
+        'lastMessage',
+        'lastSenderId',
+        'lastMessageAt'
+      ];
+      return hasRequiredFields(data, fields) &&
+             hasOnlyAllowedFields(data, fields) &&
+             data.participants is list &&
+             data.participants.size() == 2 &&
+             isValidStringRange(data.participants[0], 1, 128) &&
+             isValidStringRange(data.participants[1], 1, 128) &&
+             data.participants[0] != data.participants[1] &&
+             data.participants[0] < data.participants[1] &&
+             chatId == data.participants[0] + '_' + data.participants[1] &&
+             isValidParticipantMap(data.participantNames, data.participants, 0, 120) &&
+             isValidParticipantMap(data.participantGrades, data.participants, 0, 60) &&
+             isValidStringRange(data.lastMessage, 0, 2000) &&
+             isValidStringRange(data.lastSenderId, 0, 128) &&
+             data.lastMessageAt is timestamp &&
+             data.lastMessageAt == request.time;
+    }
+
+    function isValidChatMessage(data) {
+      let fields = ['senderId', 'senderName', 'senderGrade', 'text', 'createdAt'];
+      return hasRequiredFields(data, fields) &&
+             hasOnlyAllowedFields(data, fields) &&
+             data.senderId is string &&
+             data.senderId == request.auth.uid &&
+             isValidStringRange(data.senderName, 1, 120) &&
+             isValidStringRange(data.senderGrade, 0, 60) &&
+             isValidStringRange(data.text, 1, 2000) &&
+             data.createdAt is timestamp &&
+             data.createdAt == request.time;
+    }
+
+    function isValidGroupChat(data) {
+      let fields = ['title', 'lastMessage', 'lastSenderName', 'lastMessageAt'];
+      return hasRequiredFields(data, fields) &&
+             hasOnlyAllowedFields(data, fields) &&
+             isValidStringRange(data.title, 1, 120) &&
+             isValidStringRange(data.lastMessage, 0, 2000) &&
+             isValidStringRange(data.lastSenderName, 0, 120) &&
+             data.lastMessageAt is timestamp &&
+             data.lastMessageAt == request.time;
     }
 
     function isValidSubjectProgress(data, subjectId) {
@@ -464,9 +627,13 @@ service cloud.firestore {
           isOwner(uid) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'fullName',
+            'phone',
             'profileImage',
             'grade',
             'board',
+            'section',
+            'school',
+            'city',
             'goal',
             'profileCompleted',
             'lastLogin'
@@ -540,6 +707,99 @@ service cloud.firestore {
                          isValidAiChatMessage(request.resource.data);
         allow update: if false;
         allow delete: if isOwner(uid);
+      }
+    }
+
+    // ===============================================================
+    // Public Non-PII User Directory (chat discovery)
+    // ===============================================================
+
+    match /userDirectory/{uid} {
+      // Authenticated peers may discover public non-PII profiles only.
+      // Strict schema validator forbids phone, email, school, city, goal, or extra keys.
+      allow read: if isAuthenticated();
+
+      allow create: if isOwner(uid) &&
+                       isValidUserDirectory(request.resource.data, uid) &&
+                       request.resource.data.uid == request.auth.uid &&
+                       request.resource.data.accountStatus == 'active';
+
+      allow update: if isOwner(uid) &&
+                       isValidUserDirectory(request.resource.data, uid) &&
+                       areImmutableFieldsUnchanged(['uid', 'accountStatus']);
+
+      allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // WhatsApp-style 1-to-1 Personal Chats
+    // ===============================================================
+
+    match /chats/{chatId} {
+      // Allow participants to read existing rooms, and allow existence checks on
+      // non-existent deterministic chat IDs scoped to the caller's UID.
+      allow get: if isAuthenticated() && (
+        (resource != null && request.auth.uid in resource.data.participants) ||
+        (resource == null &&
+         (chatId.matches("^" + request.auth.uid + "_.+") ||
+          chatId.matches(".+_" + request.auth.uid + "$")))
+      );
+      allow list: if isAuthenticated() &&
+                     request.auth.uid in resource.data.participants;
+
+      allow create: if isAuthenticated() &&
+                       isValidDirectChat(request.resource.data, chatId) &&
+                       request.auth.uid in request.resource.data.participants &&
+                       (request.resource.data.lastSenderId == '' ||
+                        request.resource.data.lastSenderId == request.auth.uid);
+
+      allow update: if isAuthenticated() &&
+                       request.auth.uid in resource.data.participants &&
+                       isValidDirectChat(request.resource.data, chatId) &&
+                       request.resource.data.participants == resource.data.participants &&
+                       areImmutableFieldsUnchanged(['participants']) &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'participantNames',
+                         'participantGrades',
+                         'lastMessage',
+                         'lastSenderId',
+                         'lastMessageAt'
+                       ]) &&
+                       request.resource.data.lastSenderId == request.auth.uid &&
+                       request.resource.data.lastMessageAt == request.time;
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isChatParticipant(chatId);
+        allow create: if isChatParticipant(chatId) &&
+                         isValidChatMessage(request.resource.data);
+        allow update: if false;
+        allow delete: if isChatParticipant(chatId) &&
+                         resource.data.senderId == request.auth.uid;
+      }
+    }
+
+    // ===============================================================
+    // Global Mebai Group Chat
+    // ===============================================================
+
+    match /groupChats/{roomId} {
+      allow read: if isAuthenticated();
+      allow create, update: if ((isAuthenticated() && roomId == 'main') || isAdmin()) &&
+                               isValidGroupChat(request.resource.data);
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() &&
+                         (roomId == 'main' ||
+                          isAdmin() ||
+                          exists(/databases/$(database)/documents/groupChats/$(roomId))) &&
+                         isValidChatMessage(request.resource.data);
+        allow update: if false;
+        allow delete: if (isAuthenticated() && resource.data.senderId == request.auth.uid) ||
+                         isAdmin();
       }
     }
 

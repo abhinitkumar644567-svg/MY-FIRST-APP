@@ -9,6 +9,8 @@ import '../../../core/widgets/primary_button.dart';
 import '../services/auth_controller.dart';
 import '../widgets/auth_widgets.dart';
 
+/// Registration screen collecting full name, phone number, class/track, board,
+/// optional stream/school/city, email, and strong password.
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -19,10 +21,16 @@ class RegisterScreen extends StatefulWidget {
 class _RegisterScreenState extends State<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _schoolController = TextEditingController();
+  final _cityController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
 
+  String _selectedGrade = AppConstants.gradeOptions[3];
+  String _selectedBoard = AppConstants.boardOptions[0];
+  String _selectedSection = AppConstants.sectionOptions[0];
   bool _acceptedTerms = false;
   bool _showTermsError = false;
   String _passwordSnapshot = '';
@@ -40,11 +48,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _phoneController.dispose();
+    _schoolController.dispose();
+    _cityController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _confirmController.dispose();
     super.dispose();
   }
+
+  String _normalizePhone(String input) =>
+      input.replaceAll(RegExp(r'[\s\-()]'), '').trim();
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
@@ -58,11 +72,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final auth = context.read<AuthController>();
     final ok = await auth.registerWithEmail(
       fullName: _nameController.text,
+      phone: _normalizePhone(_phoneController.text),
+      grade: _selectedGrade,
+      board: _selectedBoard,
+      section: _selectedSection,
+      school: _schoolController.text,
+      city: _cityController.text,
       email: _emailController.text,
       password: _passwordController.text,
     );
     if (ok && mounted) {
-      // Pop back so AuthGate seamlessly transitions to Profile Setup / Home.
       Navigator.of(context).popUntil((route) => route.isFirst);
     }
   }
@@ -81,9 +100,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
             const AuthHeader(
               title: 'Create account',
               subtitle:
-                  'Join Mebai to track subjects, take online tests, and organize study notes.',
+                  'Your private details stay protected in Firebase while your name & class let you join Mebai chats.',
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 20),
             if (auth.errorMessage != null)
               InlineErrorBanner(
                 message: auth.errorMessage!,
@@ -91,23 +110,137 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
             AuthTextField(
               controller: _nameController,
-              label: 'Full name',
+              label: 'Full name *',
               hint: 'Aarav Sharma',
               prefixIcon: CupertinoIcons.person,
               textCapitalization: TextCapitalization.words,
               autofillHints: const [AutofillHints.name],
               enabled: !auth.anyBusy,
               validator: (value) {
-                final v = value?.trim() ?? '';
-                if (v.length < 2) return 'Enter your full name.';
+                if ((value?.trim().length ?? 0) < 2) {
+                  return 'Enter your full name.';
+                }
                 return null;
               },
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
+            AuthTextField(
+              controller: _phoneController,
+              label: 'Phone number * (private)',
+              hint: '+91 98765 43210',
+              prefixIcon: CupertinoIcons.phone,
+              keyboardType: TextInputType.phone,
+              autofillHints: const [AutofillHints.telephoneNumber],
+              enabled: !auth.anyBusy,
+              validator: (value) {
+                final clean = _normalizePhone(value ?? '');
+                if (clean.isEmpty) return 'Enter your phone number.';
+                if (!AppConstants.phoneDigitsRegex.hasMatch(clean)) {
+                  return 'Enter a valid 10–15 digit phone number.';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _selectedGrade,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Class *',
+                      prefixIcon: Icon(CupertinoIcons.book, size: 17),
+                    ),
+                    items: AppConstants.gradeOptions
+                        .map(
+                          (g) => DropdownMenuItem(
+                            value: g,
+                            child: Text(g, overflow: TextOverflow.ellipsis),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: auth.anyBusy
+                        ? null
+                        : (val) {
+                            if (val != null) {
+                              setState(() => _selectedGrade = val);
+                            }
+                          },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _selectedBoard,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Board *',
+                    ),
+                    items: AppConstants.boardOptions
+                        .map(
+                          (b) => DropdownMenuItem(
+                            value: b,
+                            child: Text(b, overflow: TextOverflow.ellipsis),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: auth.anyBusy
+                        ? null
+                        : (val) {
+                            if (val != null) {
+                              setState(() => _selectedBoard = val);
+                            }
+                          },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _selectedSection,
+              decoration: const InputDecoration(
+                labelText: 'Stream / Section',
+                prefixIcon: Icon(CupertinoIcons.layers, size: 17),
+              ),
+              items: AppConstants.sectionOptions
+                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                  .toList(),
+              onChanged: auth.anyBusy
+                  ? null
+                  : (val) {
+                      if (val != null) setState(() => _selectedSection = val);
+                    },
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: AuthTextField(
+                    controller: _schoolController,
+                    label: 'School (optional)',
+                    hint: 'School name',
+                    textCapitalization: TextCapitalization.words,
+                    enabled: !auth.anyBusy,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: AuthTextField(
+                    controller: _cityController,
+                    label: 'City (optional)',
+                    hint: 'Your city',
+                    textCapitalization: TextCapitalization.words,
+                    enabled: !auth.anyBusy,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
             AuthTextField(
               controller: _emailController,
-              label: 'Email address',
-              hint: 'student@ntps.edu',
+              label: 'Email address *',
+              hint: 'student@example.com',
               prefixIcon: CupertinoIcons.mail,
               keyboardType: TextInputType.emailAddress,
               autofillHints: const [AutofillHints.email],
@@ -121,20 +254,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 return null;
               },
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             AuthTextField(
               controller: _passwordController,
-              label: 'Password',
-              hint: 'Minimum 8 characters',
+              label: 'Password *',
+              hint: 'Min 8 chars, letters & numbers',
               prefixIcon: CupertinoIcons.lock,
               isPassword: true,
               autofillHints: const [AutofillHints.newPassword],
               enabled: !auth.anyBusy,
               validator: (value) {
                 final v = value ?? '';
-                if (v.length < 8) {
-                  return 'Use at least 8 characters.';
-                }
+                if (v.length < 8) return 'Use at least 8 characters.';
                 if (!RegExp(r'[A-Za-z]').hasMatch(v) ||
                     !RegExp(r'\d').hasMatch(v)) {
                   return 'Include both letters and numbers.';
@@ -143,10 +274,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
               },
             ),
             PasswordStrengthIndicator(password: _passwordSnapshot),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             AuthTextField(
               controller: _confirmController,
-              label: 'Confirm password',
+              label: 'Confirm password *',
               hint: 'Re-enter your password',
               prefixIcon: CupertinoIcons.lock_shield,
               isPassword: true,
@@ -163,7 +294,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 return null;
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: auth.anyBusy
@@ -207,7 +338,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'I agree to the Mebai Student Terms of Use and Privacy Policy.',
+                      'I agree to the Mebai Student Terms & Privacy Policy. Phone & email remain strictly private.',
                       style: context.textStyles.bodySmall?.copyWith(
                         color: _showTermsError
                             ? context.colors.error
@@ -218,13 +349,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 20),
             PrimaryButton(
               label: 'Create Account',
               isLoading: auth.isBusy,
               onPressed: auth.anyBusy ? null : _submit,
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [

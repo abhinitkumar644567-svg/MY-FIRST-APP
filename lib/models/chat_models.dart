@@ -1,0 +1,140 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+DateTime _parseChatDate(Object? value) {
+  if (value is Timestamp) return value.toDate();
+  if (value is DateTime) return value;
+  if (value is String) return DateTime.tryParse(value) ?? DateTime.now();
+  return DateTime.now();
+}
+
+/// Real-time chat message used in both 1-to-1 personal chats
+/// (`chats/{chatId}/messages/{id}`) and the global group chat
+/// (`groupChats/main/messages/{id}`).
+class ChatMessage {
+  const ChatMessage({
+    required this.id,
+    required this.senderId,
+    required this.senderName,
+    this.senderGrade = '',
+    required this.text,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String senderId;
+  final String senderName;
+  final String senderGrade;
+  final String text;
+  final DateTime createdAt;
+
+  bool isMine(String currentUid) => senderId == currentUid;
+
+  factory ChatMessage.fromFirestore(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final data = doc.data() ?? const <String, dynamic>{};
+    return ChatMessage(
+      id: doc.id,
+      senderId: (data['senderId'] as String?) ?? '',
+      senderName: (data['senderName'] as String?) ?? 'Student',
+      senderGrade: (data['senderGrade'] as String?) ?? '',
+      text: (data['text'] as String?) ?? '',
+      createdAt: _parseChatDate(data['createdAt']),
+    );
+  }
+}
+
+/// 1-to-1 personal conversation metadata stored at `chats/{chatId}`.
+class DirectChatRoom {
+  const DirectChatRoom({
+    required this.chatId,
+    required this.participants,
+    required this.participantNames,
+    required this.participantGrades,
+    this.lastMessage = '',
+    this.lastSenderId = '',
+    required this.lastMessageAt,
+  });
+
+  final String chatId;
+  final List<String> participants;
+  final Map<String, String> participantNames;
+  final Map<String, String> participantGrades;
+  final String lastMessage;
+  final String lastSenderId;
+  final DateTime lastMessageAt;
+
+  String peerUid(String currentUid) {
+    return participants.firstWhere(
+      (id) => id != currentUid,
+      orElse: () => currentUid,
+    );
+  }
+
+  String peerName(String currentUid) {
+    final peer = peerUid(currentUid);
+    return participantNames[peer]?.trim().isNotEmpty == true
+        ? participantNames[peer]!
+        : 'Student';
+  }
+
+  String peerGrade(String currentUid) {
+    final peer = peerUid(currentUid);
+    return participantGrades[peer] ?? '';
+  }
+
+  factory DirectChatRoom.fromFirestore(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final data = doc.data() ?? const <String, dynamic>{};
+    final rawParticipants = data['participants'];
+    final rawNames = data['participantNames'];
+    final rawGrades = data['participantGrades'];
+
+    return DirectChatRoom(
+      chatId: doc.id,
+      participants: rawParticipants is List
+          ? rawParticipants.map((e) => e.toString()).toList()
+          : const [],
+      participantNames: rawNames is Map
+          ? rawNames.map((k, v) => MapEntry(k.toString(), v.toString()))
+          : const {},
+      participantGrades: rawGrades is Map
+          ? rawGrades.map((k, v) => MapEntry(k.toString(), v.toString()))
+          : const {},
+      lastMessage: (data['lastMessage'] as String?) ?? '',
+      lastSenderId: (data['lastSenderId'] as String?) ?? '',
+      lastMessageAt: _parseChatDate(data['lastMessageAt']),
+    );
+  }
+}
+
+/// Summary metadata for the shared Mebai Group Chat (`groupChats/main`).
+class GroupChatSummary {
+  const GroupChatSummary({
+    required this.roomId,
+    required this.title,
+    this.lastMessage = '',
+    this.lastSenderName = '',
+    required this.lastMessageAt,
+  });
+
+  final String roomId;
+  final String title;
+  final String lastMessage;
+  final String lastSenderName;
+  final DateTime lastMessageAt;
+
+  factory GroupChatSummary.fromFirestore(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final data = doc.data() ?? const <String, dynamic>{};
+    return GroupChatSummary(
+      roomId: doc.id,
+      title: (data['title'] as String?) ?? 'Mebai Community',
+      lastMessage: (data['lastMessage'] as String?) ?? '',
+      lastSenderName: (data['lastSenderName'] as String?) ?? '',
+      lastMessageAt: _parseChatDate(data['lastMessageAt']),
+    );
+  }
+}
