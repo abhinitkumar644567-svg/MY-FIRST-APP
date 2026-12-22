@@ -80,7 +80,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Latest notices from Mebai.',
+                    'Latest notices from AARTAV.',
                     style: sheetContext.textStyles.bodySmall,
                   ),
                   const SizedBox(height: 16),

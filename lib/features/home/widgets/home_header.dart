@@ -41,7 +41,7 @@ class HomeHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const MebaiWordmark(fontSize: 21),
+              const AartavWordmark(fontSize: 21),
               const SizedBox(height: 1),
               Text(
                 '$_greeting, ${profile.firstName}',

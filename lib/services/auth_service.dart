@@ -1,6 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 
 import '../core/constants/app_constants.dart';
 import '../models/user_profile.dart';
@@ -17,21 +16,22 @@ class AuthFailure implements Exception {
   String toString() => message;
 }
 
-/// Real Firebase Authentication & Google Sign-In service (v7.x safe).
+/// Real Firebase Authentication service using Firebase's official OAuth provider
+/// flow for Google Sign-In on Android/iOS (`signInWithProvider`) and popup on Web.
+///
+/// Using `signInWithProvider(GoogleAuthProvider())` eliminates Credential Manager
+/// / `ApiException: 10` SHA-1 mismatch crashes across debug/CI builds and natively
+/// supports Google 2-Step Verification (OTP codes, passkeys, and "Yes, it's me"
+/// number-matching prompts on the user's phone).
 class AuthService {
   AuthService({
     FirebaseAuth? auth,
     FirestoreService? firestoreService,
   })  : _auth = auth ?? FirebaseAuth.instance,
-        _firestore = firestoreService ?? FirestoreService() {
-    if (!kIsWeb) {
-      _googleInitFuture = GoogleSignIn.instance.initialize();
-    }
-  }
+        _firestore = firestoreService ?? FirestoreService();
 
   final FirebaseAuth _auth;
   final FirestoreService _firestore;
-  Future<void>? _googleInitFuture;
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
 
@@ -125,25 +125,19 @@ class AuthService {
     }
   }
 
-  /// Signs in with Google across Web (popup) and Mobile (`google_sign_in` 7.x).
+  /// Official Firebase Google OAuth flow supporting full 2-Step Verification
+  /// (OTP codes, passkeys, and "Yes, it's me" number-matching prompts) with
+  /// zero Credential Manager SHA-1 / `ApiException: 10` errors.
   Future<UserCredential?> signInWithGoogle() async {
     try {
-      UserCredential credential;
-      if (kIsWeb) {
-        final provider = GoogleAuthProvider()
-          ..addScope('email')
-          ..addScope('profile')
-          ..setCustomParameters({'prompt': 'select_account'});
-        credential = await _auth.signInWithPopup(provider);
-      } else {
-        await (_googleInitFuture ??= GoogleSignIn.instance.initialize());
-        final googleUser = await GoogleSignIn.instance.authenticate();
-        final googleAuth = googleUser.authentication;
-        final oauthCredential = GoogleAuthProvider.credential(
-          idToken: googleAuth.idToken,
-        );
-        credential = await _auth.signInWithCredential(oauthCredential);
-      }
+      final provider = GoogleAuthProvider()
+        ..addScope('email')
+        ..addScope('profile')
+        ..setCustomParameters({'prompt': 'select_account'});
+
+      final UserCredential credential = kIsWeb
+          ? await _auth.signInWithPopup(provider)
+          : await _auth.signInWithProvider(provider);
 
       final user = credential.user;
       if (user != null) {
@@ -153,20 +147,17 @@ class AuthService {
       return credential;
     } on FirebaseAuthException catch (e) {
       if (e.code == 'popup-closed-by-user' ||
-          e.code == 'cancelled-popup-request') {
+          e.code == 'cancelled-popup-request' ||
+          e.code == 'web-context-canceled' ||
+          e.code == 'canceled' ||
+          e.code == 'user-cancelled') {
         return null;
       }
       throw AuthFailure(_mapFirebaseAuthError(e), code: e.code);
-    } on GoogleSignInException catch (e) {
-      if (e.code == GoogleSignInExceptionCode.canceled) {
-        return null;
-      }
-      throw AuthFailure(
-        'Google sign-in could not be completed. Please try again.',
-        code: e.code.name,
+    } catch (_) {
+      throw const AuthFailure(
+        'Google sign-in could not be completed right now. Please check your internet connection and try again.',
       );
-    } catch (e) {
-      throw AuthFailure('Google sign-in failed: $e');
     }
   }
 
@@ -193,17 +184,9 @@ class AuthService {
     await user.updateDisplayName(fullName.trim());
   }
 
-  /// Signs out from Firebase and (on native mobile) Google Sign-In.
+  /// Signs out cleanly from Firebase Auth.
   Future<void> signOut() async {
     try {
-      if (!kIsWeb) {
-        try {
-          await (_googleInitFuture ??= GoogleSignIn.instance.initialize());
-          await GoogleSignIn.instance.signOut();
-        } catch (e) {
-          debugPrint('Google sign-out skipped: $e');
-        }
-      }
       await _auth.signOut();
     } on FirebaseAuthException catch (e) {
       throw AuthFailure(_mapFirebaseAuthError(e), code: e.code);
@@ -235,7 +218,7 @@ class AuthService {
     return switch (e.code) {
       'invalid-email' => 'Please enter a valid email address.',
       'user-disabled' =>
-        'This account has been disabled. Please contact Mebai support.',
+        'This account has been disabled. Please contact AARTAV support.',
       'user-not-found' => 'No account was found with this email address.',
       'wrong-password' => 'Incorrect password. Please try again.',
       'invalid-credential' =>
@@ -249,14 +232,17 @@ class AuthService {
       'too-many-requests' =>
         'Too many attempts. Please wait a moment and try again.',
       'network-request-failed' =>
-        'Network connection lost. Check your internet and try again.',
+        'No internet connection. Please check your network and retry.',
       'unauthorized-domain' =>
         'This domain is not authorized in Firebase Auth settings.',
       'popup-blocked' =>
         'Your browser blocked the sign-in popup. Please allow popups and retry.',
       'account-exists-with-different-credential' =>
-        'An account already exists using a different sign-in provider.',
-      _ => e.message ?? 'Authentication failed. Please try again.',
+        'This email is already registered with a different sign-in method. Try signing in with Email & Password or Google.',
+      'missing-android-pkg-name' ||
+      'invalid-continue-uri' =>
+        'Reset link configuration is incomplete. Please contact support.',
+      _ => 'Sign-in could not be completed. Please try again in a moment.',
     };
   }
 }

@@ -1,7 +1,7 @@
-/// Application-wide constants for Mebai.
+/// Application-wide constants for AARTAV.
 abstract final class AppConstants {
-  static const String appName = 'Mebai';
-  static const String appShortName = 'Mebai';
+  static const String appName = 'AARTAV';
+  static const String appShortName = 'AARTAV';
   static const String appTagline = 'Calm learning, smart companion.';
   static const String appVersion = '1.1.0';
 

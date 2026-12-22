@@ -1,11 +1,11 @@
 {
-    "name": "Mebai",
-    "short_name": "Mebai",
+    "name": "AARTAV",
+    "short_name": "AARTAV",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#F5F5F7",
     "theme_color": "#0071E3",
-    "description": "Mebai — Calm study companion with offline & optional Gemini AI.",
+    "description": "AARTAV — Calm study companion with offline & optional Gemini AI.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

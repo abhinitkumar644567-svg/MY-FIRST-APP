@@ -51,7 +51,7 @@ class AssistantStudentContext {
       totalChapters <= 0 ? 0 : (completedChapters / totalChapters) * 100;
 }
 
-/// Ultra-lightweight, zero-dependency offline AI assistant for Mebai.
+/// Ultra-lightweight, zero-dependency offline AI assistant for AARTAV.
 /// Handles greetings (English & Hindi/Hinglish), personal profile/progress/notes/
 /// score access, time/date, quick math calculations, and study guidance.
 class OfflineAiEngine {
@@ -79,7 +79,7 @@ class OfflineAiEngine {
       final greeting = _timeGreeting();
       return OfflineAiResult(
         reply:
-            '$greeting, $name! Main **Mebai AI** hoon — aapka lightweight offline study companion.\n\n'
+            '$greeting, $name! Main **AARTAV AI** hoon — aapka lightweight offline study companion.\n\n'
             'Aap mujhse apni **progress**, **notes**, **test scores**, **date/time**, quick **math** (jaise `25 * 14`), ya **study plan** pooch sakte hain. '
             'Bade ya external sawaalon ke liye aap settings se Gemini API bhi jod sakte hain.',
         handledLocally: true,
@@ -105,7 +105,7 @@ class OfflineAiEngine {
     ])) {
       return OfflineAiResult(
         reply:
-            'Main **Mebai AI** hoon — ek compact, fast offline assistant jo aapke study app ke saath bina internet ke chalta hai.\n\n'
+            'Main **AARTAV AI** hoon — ek compact, fast offline assistant jo aapke study app ke saath bina internet ke chalta hai.\n\n'
             '• Greetings & casual chat\n'
             '• Personal access (name, class, progress, notes, scores)\n'
             '• Quick math calculator & study tips\n'
@@ -284,7 +284,7 @@ class OfflineAiEngine {
           .map((s) => '• **${s.name}** — ${s.tagline}')
           .join('\n');
       return OfflineAiResult(
-        reply: 'Mebai mein yeh 6 subjects available hain:\n\n$list',
+        reply: 'AARTAV mein yeh 6 subjects available hain:\n\n$list',
         handledLocally: true,
       );
     }
@@ -322,7 +322,7 @@ class OfflineAiEngine {
     return OfflineAiResult(
       reply:
           'Main aapka offline assistant hoon — greetings, personal progress, notes, scores, math aur study plans turant de sakta hoon.\n\n'
-          '"$raw" jaise external ya deep sawaal ke jawab ke liye **Mebai AI Settings** (upar key icon) mein apni **Gemini API key** daalein, ya internet connect karke dobara koshish karein.',
+          '"$raw" jaise external ya deep sawaal ke jawab ke liye **AARTAV AI Settings** (upar key icon) mein apni **Gemini API key** daalein, ya internet connect karke dobara koshish karein.',
       handledLocally: false,
     );
   }

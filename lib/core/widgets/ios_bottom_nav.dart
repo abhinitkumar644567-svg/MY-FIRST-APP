@@ -51,7 +51,7 @@ class FloatingGlassBottomNav extends StatelessWidget {
       activeIcon: CupertinoIcons.book_fill,
     ),
     NavTabItem(
-      label: 'Mebai AI',
+      label: 'AARTAV AI',
       icon: CupertinoIcons.sparkles,
       activeIcon: CupertinoIcons.sparkles,
     ),
@@ -217,10 +217,12 @@ class FloatingGlassBottomNav extends StatelessWidget {
                                               letterSpacing: -0.1,
                                               color: fg,
                                             ),
-                                            child: Text(
-                                              item.label,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Text(
+                                                item.label,
+                                                maxLines: 1,
+                                              ),
                                             ),
                                           ),
                                         ],

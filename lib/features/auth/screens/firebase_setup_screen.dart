@@ -28,7 +28,7 @@ npx -y firebase-tools@latest deploy --only auth,firestore:rules''';
           const AuthHeader(
             title: 'Connect Firebase',
             subtitle:
-                'Mebai uses real Firebase Authentication and Cloud Firestore with no mock login.',
+                'AARTAV uses real Firebase Authentication and Cloud Firestore with no mock login.',
           ),
           const SizedBox(height: 18),
           if (diagnostic != null)

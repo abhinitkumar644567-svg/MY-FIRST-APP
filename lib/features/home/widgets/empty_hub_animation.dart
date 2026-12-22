@@ -110,7 +110,7 @@ class _EmptyHubAnimationState extends State<EmptyHubAnimation>
                             painter: _OrbitalRingPainter(isDark: isDark),
                           ),
                         ),
-                        // Gently floating Mebai logo centerpiece
+                        // Gently floating AARTAV logo centerpiece
                         Transform.translate(
                           offset: Offset(0, floatOffset),
                           child: Container(
@@ -191,7 +191,7 @@ class _EmptyHubAnimationState extends State<EmptyHubAnimation>
               Text(
                 isCompact
                     ? 'Tests & lessons will sync here soon.'
-                    : 'No cloud content yet. When study data arrives, this feed will unlock smoothly. Until then, explore subjects or chat with Mebai AI.',
+                    : 'No cloud content yet. When study data arrives, this feed will unlock smoothly. Until then, explore subjects or chat with AARTAV AI.',
                 textAlign: TextAlign.center,
                 maxLines: isCompact ? 2 : 3,
                 overflow: TextOverflow.ellipsis,
@@ -277,7 +277,7 @@ class _EmptyHubAnimationState extends State<EmptyHubAnimation>
                           ),
                           SizedBox(width: 6),
                           Text(
-                            'Ask Mebai AI',
+                            'Ask AARTAV AI',
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,

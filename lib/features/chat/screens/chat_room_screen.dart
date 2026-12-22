@@ -11,7 +11,7 @@ import '../../../models/user_profile.dart';
 import '../../../services/firestore_service.dart';
 
 /// Unified WhatsApp-style chat room screen supporting both 1-to-1 Personal
-/// Chat and the shared Mebai Community Group Chat.
+/// Chat and the shared AARTAV Community Group Chat.
 class ChatRoomScreen extends StatefulWidget {
   const ChatRoomScreen.direct({
     super.key,
@@ -28,8 +28,8 @@ class ChatRoomScreen extends StatefulWidget {
   })  : isGroup = true,
         chatId = AppConstants.globalGroupRoomId,
         peerUid = '',
-        peerName = 'Mebai Community',
-        peerGrade = 'Group chat for all Mebai students';
+        peerName = 'AARTAV Community',
+        peerGrade = 'Group chat for all AARTAV students';
 
   final UserProfile me;
   final bool isGroup;
@@ -228,7 +228,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             Text(
                               widget.peerGrade.isNotEmpty
                                   ? widget.peerGrade
-                                  : 'Mebai Student',
+                                  : 'AARTAV Student',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: context.textStyles.labelSmall?.copyWith(
@@ -270,7 +270,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               const SizedBox(height: 12),
                               Text(
                                 widget.isGroup
-                                    ? 'Welcome to Mebai Community'
+                                    ? 'Welcome to AARTAV Community'
                                     : 'Say hello to ${widget.peerName}',
                                 style: context.textStyles.titleMedium,
                                 textAlign: TextAlign.center,
@@ -278,7 +278,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               const SizedBox(height: 4),
                               Text(
                                 widget.isGroup
-                                    ? 'Everyone on Mebai can discuss doubts, notes, and exams here.'
+                                    ? 'Everyone on AARTAV can discuss doubts, notes, and exams here.'
                                     : 'Messages are private to you and ${widget.peerName}.',
                                 style: context.textStyles.bodySmall,
                                 textAlign: TextAlign.center,

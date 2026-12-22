@@ -22,7 +22,7 @@ void main() {
   final sampleProfile = UserProfile(
     uid: 'u1',
     fullName: 'Aarav Sharma',
-    email: 'aarav@mebai.app',
+    email: 'aarav@aartav.app',
     phone: '+919876543210',
     createdAt: DateTime(2026, 1, 1),
     lastLogin: DateTime(2026, 12, 22),
@@ -77,7 +77,7 @@ void main() {
 
     final greet = engine.respond(prompt: 'Hi', ctx: ctx);
     expect(greet.handledLocally, isTrue);
-    expect(greet.reply, contains('Mebai AI'));
+    expect(greet.reply, contains('AARTAV AI'));
     expect(greet.reply, contains('Aarav'));
 
     final hindiGreet = engine.respond(prompt: 'नमस्ते', ctx: ctx);
@@ -147,7 +147,7 @@ void main() {
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Chats'), findsOneWidget);
     expect(find.text('Study'), findsOneWidget);
-    expect(find.text('Mebai AI'), findsOneWidget);
+    expect(find.text('AARTAV AI'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
 
     await tester.tap(find.text('Study'));

@@ -48,7 +48,7 @@ class QuickAccessGrid extends StatelessWidget {
         onTap: onNotesTap,
       ),
       _ShortcutSpec(
-        title: 'Mebai AI',
+        title: 'AARTAV AI',
         subtitle: 'Offline & Gemini chat',
         icon: CupertinoIcons.sparkles,
         accent: AppColors.mathematics,

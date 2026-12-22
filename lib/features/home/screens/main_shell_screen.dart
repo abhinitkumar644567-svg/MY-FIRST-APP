@@ -11,7 +11,7 @@ import 'home_screen.dart';
 
 /// Main authenticated application shell with preserved tab state and floating
 /// translucent Liquid Glass bottom navigation bar:
-/// Home | Chats | Study | Mebai AI | Profile
+/// Home | Chats | Study | AARTAV AI | Profile
 class MainShellScreen extends StatefulWidget {
   const MainShellScreen({super.key, required this.userProfile});
 

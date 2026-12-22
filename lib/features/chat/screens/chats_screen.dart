@@ -116,7 +116,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           Text('Chats', style: context.textStyles.displayMedium),
                           const SizedBox(height: 2),
                           Text(
-                            'Personal messages & Mebai community group.',
+                            'Personal messages & AARTAV community group.',
                             style: context.textStyles.bodySmall,
                           ),
                         ],
@@ -221,7 +221,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       builder: (context, groupSnap) {
         final group = groupSnap.data;
         final matchesGroup = _searchQuery.isEmpty ||
-            'mebai community group'.contains(_searchQuery);
+            'aartav community group'.contains(_searchQuery);
 
         return StreamBuilder<List<DirectChatRoom>>(
           stream: firestore.streamDirectChats(widget.profile.uid),
@@ -275,7 +275,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                     children: [
                                       Expanded(
                                         child: Text(
-                                          'Mebai Community',
+                                          'AARTAV Community',
                                           style: context.textStyles.titleSmall?.copyWith(
                                             fontSize: 15.5,
                                             fontWeight: FontWeight.w700,
@@ -324,7 +324,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Switch to the People tab to start a private 1-to-1 chat with any Mebai student.',
+                          'Switch to the People tab to start a private 1-to-1 chat with any AARTAV student.',
                           textAlign: TextAlign.center,
                           style: context.textStyles.bodySmall,
                         ),
@@ -465,7 +465,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'As soon as more students register on Mebai, they will appear here for private 1-to-1 chat. Private phone numbers & emails stay hidden.',
+                      'As soon as more students register on AARTAV, they will appear here for private 1-to-1 chat. Private phone numbers & emails stay hidden.',
                       textAlign: TextAlign.center,
                       style: context.textStyles.bodySmall,
                     ),

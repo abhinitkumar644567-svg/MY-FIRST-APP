@@ -121,7 +121,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             const AuthHeader(
               title: 'Complete your profile',
               subtitle:
-                  'Add your name, private phone number, and class to unlock Mebai chats and study tracking.',
+                  'Add your name, private phone number, and class to unlock AARTAV chats and study tracking.',
             ),
             const SizedBox(height: 18),
             if (auth.errorMessage != null)
@@ -271,7 +271,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             ),
             const SizedBox(height: 22),
             PrimaryButton(
-              label: 'Continue to Mebai',
+              label: 'Continue to AARTAV',
               isLoading: auth.isBusy,
               onPressed: auth.isBusy ? null : _submit,
             ),

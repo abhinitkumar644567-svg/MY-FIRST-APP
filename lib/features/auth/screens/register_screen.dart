@@ -100,7 +100,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             const AuthHeader(
               title: 'Create account',
               subtitle:
-                  'Your private details stay protected in Firebase while your name & class let you join Mebai chats.',
+                  'Your private details stay protected in Firebase while your name & class let you join AARTAV chats.',
             ),
             const SizedBox(height: 20),
             if (auth.errorMessage != null)
@@ -338,7 +338,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'I agree to the Mebai Student Terms & Privacy Policy. Phone & email remain strictly private.',
+                      'I agree to the AARTAV Student Terms & Privacy Policy. Phone & email remain strictly private.',
                       style: context.textStyles.bodySmall?.copyWith(
                         color: _showTermsError
                             ? context.colors.error

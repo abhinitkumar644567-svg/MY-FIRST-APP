@@ -225,7 +225,7 @@ class LocalPreviewFirestoreService implements FirestoreService {
     _groupMessages.add(msg);
     _groupSummary = GroupChatSummary(
       roomId: roomId,
-      title: 'Mebai Community',
+      title: 'AARTAV Community',
       lastMessage: msg.text,
       lastSenderName: msg.senderName,
       lastMessageAt: msg.createdAt,

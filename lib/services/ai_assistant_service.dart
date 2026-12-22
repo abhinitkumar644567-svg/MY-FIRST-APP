@@ -18,7 +18,7 @@ class AiAssistantReply {
   final String source; // 'offline' | 'gemini' | 'endpoint'
 }
 
-/// Hybrid AI Study Assistant for Mebai:
+/// Hybrid AI Study Assistant for AARTAV:
 /// 1. Runs [OfflineAiEngine] first for instant zero-cost offline greetings,
 ///    personal access (profile/progress/notes/scores), math, and study plans.
 /// 2. Falls back to the official Gemini Interactions API (`v1/interactions`,
@@ -126,7 +126,7 @@ class AiAssistantService {
       'https://generativelanguage.googleapis.com/v1/interactions',
     );
     final systemInstruction =
-        'You are Mebai AI, a concise, encouraging study companion inside the Mebai educational app. '
+        'You are AARTAV AI, a concise, encouraging study companion inside the AARTAV educational app. '
         'Reply clearly in the user\'s language (English, Hindi, or Hinglish). '
         'Current student: ${studentContext.profile.firstName}, '
         'track: ${studentContext.profile.grade ?? "Student"}, '

@@ -277,7 +277,7 @@ class FirestoreService {
       'createdAt': FieldValue.serverTimestamp(),
     });
     batch.set(roomRef, {
-      'title': 'Mebai Community',
+      'title': 'AARTAV Community',
       'lastMessage': cleanText,
       'lastSenderName': senderName,
       'lastMessageAt': FieldValue.serverTimestamp(),

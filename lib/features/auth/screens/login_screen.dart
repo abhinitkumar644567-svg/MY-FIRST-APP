@@ -232,7 +232,7 @@ class _LoginScreenState extends State<LoginScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  'New to Mebai? ',
+                  'New to AARTAV? ',
                   style: context.textStyles.bodyMedium,
                 ),
                 GestureDetector(

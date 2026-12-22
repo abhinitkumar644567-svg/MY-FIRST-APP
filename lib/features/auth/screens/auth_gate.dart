@@ -119,7 +119,7 @@ class _SuspendedAccountView extends StatelessWidget {
                       const SizedBox(height: 8),
                       Text(
                         'Your account ($email) is currently inactive or suspended. '
-                        'Please contact Mebai support for assistance.',
+                        'Please contact AARTAV support for assistance.',
                         textAlign: TextAlign.center,
                         style: context.textStyles.bodyMedium,
                       ),
@@ -155,7 +155,7 @@ class _SplashLoadingView extends StatelessWidget {
             children: [
               NtpsLogo(size: 72),
               SizedBox(height: 18),
-              MebaiWordmark(fontSize: 24),
+              AartavWordmark(fontSize: 24),
               SizedBox(height: 22),
               SizedBox(
                 width: 22,

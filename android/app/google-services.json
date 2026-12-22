@@ -12,7 +12,20 @@
           "package_name": "com.ntps.studyhub.ntps_study_hub"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "980773868063-9tgc83hqdi09pson3v26rinjrt7u5u2f.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ntps.studyhub.ntps_study_hub",
+            "certificate_hash": "5e307df1bcb322d1b9be3967890f80a4cf297f23"
+          }
+        },
+        {
+          "client_id": "980773868063-l6uqphille648a2hetbs8mbjqb0epi4s.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDb_hz0FLZ0lM4tRJoKtVVZdgWTGGeat9E"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "980773868063-l6uqphille648a2hetbs8mbjqb0epi4s.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

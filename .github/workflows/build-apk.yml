@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   build-apk:
-    name: Analyze, Test & Build Mebai Release APK
+    name: Analyze, Test & Build AARTAV Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -77,14 +77,14 @@ jobs:
           if [ -n "${SECRET_GEMINI_API_KEY}" ]; then
             ARGS+=("--dart-define=GEMINI_API_KEY=${SECRET_GEMINI_API_KEY}")
           fi
-          echo "Building compact Mebai APK (defer_auth=${DEFER_AUTH_VALUE})..."
+          echo "Building compact AARTAV APK (defer_auth=${DEFER_AUTH_VALUE})..."
           flutter build apk "${ARGS[@]}"
           ls -lh build/app/outputs/flutter-apk/app-release.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Mebai-release-apk
+          name: AARTAV-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 30

@@ -6,6 +6,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_subjects.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
+import '../../../core/widgets/ntps_logo.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
@@ -15,7 +16,7 @@ import '../../../services/firestore_service.dart';
 import '../../../services/local_prefs_service.dart';
 import '../../../services/offline_ai_engine.dart';
 
-/// Mebai AI hybrid assistant: instant lightweight offline personal engine
+/// AARTAV AI hybrid assistant: instant lightweight offline personal engine
 /// (greetings, profile/progress/notes/scores, math, study plans) with optional
 /// live Gemini API fallback configured safely on-device or via `--dart-define`.
 class AiChatScreen extends StatefulWidget {
@@ -39,7 +40,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
   String _selectedModel = AppConstants.defaultGeminiModel;
 
   static const _starterPrompts = [
-    'Hi Mebai',
+    'Hi AARTAV',
     'My progress',
     'My notes',
     '25 * 14',
@@ -173,12 +174,12 @@ class _AiChatScreenState extends State<AiChatScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Mebai AI Settings',
+                      'AARTAV AI Settings',
                       style: sheetCtx.textStyles.headlineMedium,
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Mebai AI runs offline by default for greetings, personal progress, notes, scores, math, and study plans. '
+                      'AARTAV AI runs offline by default for greetings, personal progress, notes, scores, math, and study plans. '
                       'Optionally add your own Gemini API key below (stored only on this device) for deep/external questions.',
                       style: sheetCtx.textStyles.bodySmall,
                     ),
@@ -277,7 +278,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
       builder: (dlgCtx) => AlertDialog(
         title: const Text('Clear chat history?'),
         content: const Text(
-          'This removes all saved Mebai AI messages from your chat history.',
+          'This removes all saved AARTAV AI messages from your chat history.',
         ),
         actions: [
           TextButton(
@@ -333,9 +334,40 @@ class _AiChatScreenState extends State<AiChatScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Mebai AI',
-                            style: context.textStyles.headlineMedium,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              const AartavWordmark(
+                                fontSize: 17,
+                                showUnderline: false,
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(6),
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFF0EA5E9),
+                                      Color(0xFF9333EA),
+                                    ],
+                                  ),
+                                ),
+                                child: const Text(
+                                  'AI',
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 1),
                           Row(
@@ -464,7 +496,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
-                                  'Hi ${widget.profile.firstName}, ask Mebai anything',
+                                  'Hi ${widget.profile.firstName}, ask AARTAV anything',
                                   style: context.textStyles.titleLarge,
                                 ),
                                 const SizedBox(height: 4),
