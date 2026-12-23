@@ -73,4 +73,17 @@ class LocalPrefsService {
       model.trim().isNotEmpty ? model.trim() : AppConstants.defaultGeminiModel,
     );
   }
+
+  Future<int> getProfilePromptCount(String uid) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt('aartav_profile_prompt_count_$uid') ?? 0;
+  }
+
+  Future<int> incrementProfilePromptCount(String uid) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'aartav_profile_prompt_count_$uid';
+    final next = (prefs.getInt(key) ?? 0) + 1;
+    await prefs.setInt(key, next);
+    return next;
+  }
 }

@@ -41,14 +41,31 @@ class UserProfile {
   final String? goal;
   final bool profileCompleted;
 
+  bool get hasValidPhone =>
+      (phone?.replaceAll(RegExp(r'[\s\-()]'), '').length ?? 0) >= 10;
+
   bool get isComplete =>
       profileCompleted &&
       fullName.trim().length >= 2 &&
-      (phone?.replaceAll(RegExp(r'[\s\-()]'), '').length ?? 0) >= 10 &&
+      hasValidPhone &&
       (grade?.trim().isNotEmpty ?? false) &&
       (board?.trim().isNotEmpty ?? false);
 
   bool get isActive => accountStatus == 'active';
+
+  static String deriveNameFromEmail(String email) {
+    final local = email.split('@').first.trim();
+    if (local.isEmpty) return 'Student';
+    final words = local
+        .replaceAll(RegExp(r'[._\-+]+'), ' ')
+        .replaceAll(RegExp(r'\d+'), '')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .map((w) => w[0].toUpperCase() + w.substring(1).toLowerCase())
+        .toList();
+    return words.isEmpty ? 'Student' : words.join(' ');
+  }
 
   String get firstName {
     final trimmed = fullName.trim();

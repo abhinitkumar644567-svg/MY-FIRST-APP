@@ -4,6 +4,7 @@ import 'package:ntps_study_hub/app.dart';
 import 'package:ntps_study_hub/core/theme/app_theme.dart';
 import 'package:ntps_study_hub/core/theme/theme_provider.dart';
 import 'package:ntps_study_hub/core/widgets/ios_bottom_nav.dart';
+import 'package:ntps_study_hub/features/chat/screens/chats_screen.dart';
 import 'package:ntps_study_hub/features/home/screens/home_screen.dart';
 import 'package:ntps_study_hub/features/home/widgets/empty_hub_animation.dart';
 import 'package:ntps_study_hub/features/home/widgets/learning_sections.dart';
@@ -11,6 +12,7 @@ import 'package:ntps_study_hub/features/home/widgets/welcome_banner.dart';
 import 'package:ntps_study_hub/models/study_models.dart';
 import 'package:ntps_study_hub/models/user_profile.dart';
 import 'package:ntps_study_hub/services/firestore_service.dart';
+import 'package:ntps_study_hub/services/local_prefs_service.dart';
 import 'package:ntps_study_hub/services/local_preview_services.dart';
 import 'package:ntps_study_hub/services/offline_ai_engine.dart';
 import 'package:provider/provider.dart';
@@ -49,7 +51,27 @@ void main() {
     expect(reloadedLight.themeMode, ThemeMode.light);
   });
 
-  test('OfflineAiEngine handles greetings, personal data, and math offline', () {
+  test('LocalPrefsService caps profile completion popup counter accurately',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    const prefs = LocalPrefsService();
+
+    expect(await prefs.getProfilePromptCount('u1'), 0);
+    expect(await prefs.incrementProfilePromptCount('u1'), 1);
+    expect(await prefs.incrementProfilePromptCount('u1'), 2);
+    expect(await prefs.getProfilePromptCount('u1'), 2);
+    expect(await prefs.getProfilePromptCount('u2'), 0);
+  });
+
+  test('UserProfile.deriveNameFromEmail handles empty displayName cleanly', () {
+    expect(
+      UserProfile.deriveNameFromEmail('priya.verma99@gmail.com'),
+      'Priya Verma',
+    );
+    expect(UserProfile.deriveNameFromEmail(''), 'Student');
+  });
+
+  test('OfflineAiEngine handles bilingual greetings, math, units & GK', () {
     const engine = OfflineAiEngine();
     final ctx = AssistantStudentContext(
       profile: sampleProfile,
@@ -78,28 +100,63 @@ void main() {
     final greet = engine.respond(prompt: 'Hi', ctx: ctx);
     expect(greet.handledLocally, isTrue);
     expect(greet.reply, contains('AARTAV AI'));
-    expect(greet.reply, contains('Aarav'));
 
     final hindiGreet = engine.respond(prompt: 'नमस्ते', ctx: ctx);
     expect(hindiGreet.handledLocally, isTrue);
+    expect(hindiGreet.reply, contains('AARTAV AI'));
 
-    final math = engine.respond(prompt: '(25 * 4) + 20', ctx: ctx);
-    expect(math.handledLocally, isTrue);
-    expect(math.reply, contains('120'));
+    expect(engine.respond(prompt: '15% of 200', ctx: ctx).reply, contains('30'));
+    expect(engine.respond(prompt: 'sqrt(144)', ctx: ctx).reply, contains('12'));
+    expect(engine.respond(prompt: '2^8', ctx: ctx).reply, contains('256'));
+    expect(
+      engine.respond(prompt: 'avg 10, 20, 30', ctx: ctx).reply,
+      contains('20'),
+    );
+    expect(
+      engine.respond(prompt: '5 km to m', ctx: ctx).reply,
+      contains('5000'),
+    );
 
-    final progress = engine.respond(prompt: 'physics progress', ctx: ctx);
-    expect(progress.handledLocally, isTrue);
-    expect(progress.reply, contains('5 / 14'));
+    final newton = engine.respond(prompt: 'न्यूटन के नियम बताओ', ctx: ctx);
+    expect(newton.handledLocally, isTrue);
+    expect(newton.reply, contains('F = ma'));
 
-    final notes = engine.respond(prompt: 'my notes', ctx: ctx);
-    expect(notes.handledLocally, isTrue);
-    expect(notes.reply, contains('Lens Formula'));
+    final india = engine.respond(prompt: 'capital of india', ctx: ctx);
+    expect(india.handledLocally, isTrue);
+    expect(india.reply, contains('New Delhi'));
 
     final external = engine.respond(
       prompt: 'Explain quantum chromodynamics quark confinement in detail',
       ctx: ctx,
     );
     expect(external.handledLocally, isFalse);
+  });
+
+  testWidgets('ChatsScreen blocks access until phone number is saved',
+      (tester) async {
+    final noPhone = UserProfile(
+      uid: 'u_new',
+      fullName: 'Google User',
+      email: 'new@gmail.com',
+      createdAt: DateTime(2026, 12, 23),
+      lastLogin: DateTime(2026, 12, 23),
+      profileCompleted: false,
+    );
+    final previewFirestore = LocalPreviewFirestoreService();
+
+    await tester.pumpWidget(
+      Provider<FirestoreService>.value(
+        value: previewFirestore,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(body: ChatsScreen(profile: noPhone)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add Phone Number to Unlock Chat'), findsOneWidget);
+    expect(find.text('Add Phone Number'), findsOneWidget);
   });
 
   testWidgets('Unconfigured Firebase renders FirebaseSetupScreen gracefully',

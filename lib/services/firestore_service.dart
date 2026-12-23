@@ -59,6 +59,12 @@ class FirestoreService {
     await batch.commit();
   }
 
+  /// Ensures a user's public chat-safe directory document exists without
+  /// modifying private fields in `users/{uid}`.
+  Future<void> syncDirectoryOnly(UserProfile profile) async {
+    await _dirDoc(profile.uid).set(profile.toDirectoryMap());
+  }
+
   /// Updates permitted private profile fields and keeps public directory in sync.
   /// Never modifies `role`, `uid`, `email`, `createdAt`, or `accountStatus`.
   Future<void> updateUserProfile({

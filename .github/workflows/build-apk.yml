@@ -50,6 +50,27 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Configure optional persistent Android keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD}" ] && [ -n "${ANDROID_KEY_ALIAS}" ] && [ -n "${ANDROID_KEY_PASSWORD}" ]; then
+            echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > android/app/upload-keystore.jks
+            cat > android/key.properties <<EOF
+          storePassword=${ANDROID_KEYSTORE_PASSWORD}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          keyAlias=${ANDROID_KEY_ALIAS}
+          storeFile=upload-keystore.jks
+          EOF
+            echo "Persistent release keystore configured."
+          else
+            echo "Using v1+v2 signed debug keystore (add ANDROID_KEYSTORE_* secrets for persistent Play/update signing)."
+          fi
+
       - name: Check Flutter version
         run: flutter --version
 
@@ -62,7 +83,7 @@ jobs:
       - name: Run unit & widget tests
         run: flutter test
 
-      - name: Build release APK
+      - name: Build universal Android 10+ release APK
         shell: bash
         env:
           INPUT_DEFER_AUTH: ${{ inputs.defer_auth }}
@@ -70,16 +91,32 @@ jobs:
           SECRET_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           DEFER_AUTH_VALUE="${INPUT_DEFER_AUTH:-false}"
-          ARGS=(--release "--dart-define=DEFER_AUTH=${DEFER_AUTH_VALUE}")
+          ARGS=(
+            --release
+            --target-platform=android-arm,android-arm64,android-x64
+            "--dart-define=DEFER_AUTH=${DEFER_AUTH_VALUE}"
+          )
           if [ -n "${INPUT_AI_ENDPOINT}" ]; then
             ARGS+=("--dart-define=NTPS_AI_ENDPOINT=${INPUT_AI_ENDPOINT}")
           fi
           if [ -n "${SECRET_GEMINI_API_KEY}" ]; then
             ARGS+=("--dart-define=GEMINI_API_KEY=${SECRET_GEMINI_API_KEY}")
           fi
-          echo "Building compact AARTAV APK (defer_auth=${DEFER_AUTH_VALUE})..."
+          echo "Building universal AARTAV APK (defer_auth=${DEFER_AUTH_VALUE})..."
           flutter build apk "${ARGS[@]}"
-          ls -lh build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Verify APK signature, ABIs & size
+        shell: bash
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          ls -lh "${APK}"
+          echo "=== Included native ABIs ==="
+          unzip -l "${APK}" | awk '{print $4}' | grep -E '^lib/' | cut -d/ -f2 | sort -u
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "${APKSIGNER}" ]; then
+            echo "=== APK Signature Verification ==="
+            "${APKSIGNER}" verify --verbose "${APK}" | head -n 20
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

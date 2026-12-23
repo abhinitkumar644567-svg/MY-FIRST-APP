@@ -19,10 +19,9 @@ class AuthFailure implements Exception {
 /// Real Firebase Authentication service using Firebase's official OAuth provider
 /// flow for Google Sign-In on Android/iOS (`signInWithProvider`) and popup on Web.
 ///
-/// Using `signInWithProvider(GoogleAuthProvider())` eliminates Credential Manager
-/// / `ApiException: 10` SHA-1 mismatch crashes across debug/CI builds and natively
-/// supports Google 2-Step Verification (OTP codes, passkeys, and "Yes, it's me"
-/// number-matching prompts on the user's phone).
+/// New Google users are allowed straight into the app using their Google account
+/// name, while Firestore profile & public directory docs are created reliably
+/// without ever failing the sign-in itself if Firestore is slow to initialize.
 class AuthService {
   AuthService({
     FirebaseAuth? auth,
@@ -85,7 +84,11 @@ class AuthService {
           goal: goal?.trim(),
           profileCompleted: cleanName.length >= 2 && cleanPhone.length >= 10,
         );
-        await _firestore.createUserProfile(profile);
+        try {
+          await _firestore.createUserProfile(profile);
+        } catch (e) {
+          debugPrint('Deferred profile sync after register: $e');
+        }
       }
       return credential;
     } on FirebaseAuthException catch (e) {
@@ -116,8 +119,13 @@ class AuthService {
       );
       final user = credential.user;
       if (user != null) {
-        await _ensureUserProfileExists(user);
-        await _firestore.touchLastLogin(user.uid);
+        // Non-fatal sync so transient Firestore latency never blocks login
+        try {
+          await _ensureUserProfileExists(user);
+          await _firestore.touchLastLogin(user.uid);
+        } catch (e) {
+          debugPrint('Non-fatal profile sync error on email sign-in: $e');
+        }
       }
       return credential;
     } on FirebaseAuthException catch (e) {
@@ -125,9 +133,9 @@ class AuthService {
     }
   }
 
-  /// Official Firebase Google OAuth flow supporting full 2-Step Verification
-  /// (OTP codes, passkeys, and "Yes, it's me" number-matching prompts) with
-  /// zero Credential Manager SHA-1 / `ApiException: 10` errors.
+  /// Direct Google Authentication supporting both existing and brand-new users.
+  /// Opens Google's official OAuth screen (with full 2-Step Verification code
+  /// and "Yes, it's me" phone number-matching prompt support).
   Future<UserCredential?> signInWithGoogle() async {
     try {
       final provider = GoogleAuthProvider()
@@ -141,24 +149,43 @@ class AuthService {
 
       final user = credential.user;
       if (user != null) {
-        await _ensureUserProfileExists(user);
-        await _firestore.touchLastLogin(user.uid);
+        // Never fail a valid Google sign-in if Firestore profile write hits delay
+        try {
+          await _ensureUserProfileExists(user);
+          await _firestore.touchLastLogin(user.uid);
+        } catch (e) {
+          debugPrint('Non-fatal Firestore sync error on Google sign-in: $e');
+        }
       }
       return credential;
     } on FirebaseAuthException catch (e) {
-      if (e.code == 'popup-closed-by-user' ||
-          e.code == 'cancelled-popup-request' ||
-          e.code == 'web-context-canceled' ||
-          e.code == 'canceled' ||
-          e.code == 'user-cancelled') {
-        return null;
-      }
+      if (_isCanceledError(e.code)) return null;
       throw AuthFailure(_mapFirebaseAuthError(e), code: e.code);
-    } catch (_) {
+    } on FirebaseException catch (e) {
+      if (_isCanceledError(e.code)) return null;
+      throw AuthFailure(
+        e.message?.isNotEmpty == true
+            ? e.message!
+            : 'Google sign-in could not finish. Please retry.',
+        code: e.code,
+      );
+    } catch (e) {
+      debugPrint('Unexpected Google sign-in error: $e');
       throw const AuthFailure(
-        'Google sign-in could not be completed right now. Please check your internet connection and try again.',
+        'Google sign-in could not be completed. Please check internet connection and try again.',
       );
     }
+  }
+
+  bool _isCanceledError(String code) {
+    return const {
+      'popup-closed-by-user',
+      'cancelled-popup-request',
+      'web-context-canceled',
+      'canceled',
+      'user-cancelled',
+      'USER_CANCELLED',
+    }.contains(code);
   }
 
   /// Sends a password reset link to the specified email address.
@@ -193,15 +220,33 @@ class AuthService {
     }
   }
 
+  /// Guarantees both `users/{uid}` and public chat-safe `userDirectory/{uid}`
+  /// exist for any signed-in user (including brand-new Google logins).
+  Future<void> ensureProfileSynced(User user) async {
+    await _ensureUserProfileExists(user);
+  }
+
   Future<void> _ensureUserProfileExists(User user) async {
     final existing = await _firestore.fetchUserProfile(user.uid);
-    if (existing != null) return;
+    final googleName = (user.displayName?.trim().isNotEmpty ?? false)
+        ? user.displayName!.trim()
+        : UserProfile.deriveNameFromEmail(user.email ?? '');
+
+    if (existing != null) {
+      // Also make sure older accounts are present in public chat directory
+      await _firestore.syncDirectoryOnly(
+        existing.copyWith(
+          fullName: existing.fullName.trim().isNotEmpty
+              ? existing.fullName
+              : googleName,
+        ),
+      );
+      return;
+    }
 
     final profile = UserProfile(
       uid: user.uid,
-      fullName: (user.displayName?.trim().isNotEmpty ?? false)
-          ? user.displayName!.trim()
-          : '',
+      fullName: googleName,
       email: user.email ?? '',
       phone: user.phoneNumber,
       profileImage: user.photoURL,
@@ -209,6 +254,9 @@ class AuthService {
       lastLogin: DateTime.now(),
       role: AppConstants.defaultRole,
       accountStatus: AppConstants.defaultAccountStatus,
+      grade: 'Student',
+      board: '',
+      section: 'General',
       profileCompleted: false,
     );
     await _firestore.createUserProfile(profile);
@@ -228,7 +276,7 @@ class AuthService {
       'weak-password' =>
         'Please choose a stronger password (at least 8 characters with letters and numbers).',
       'operation-not-allowed' =>
-        'This sign-in method is not enabled yet in Firebase Authentication.',
+        'Google / Email sign-in is disabled in Firebase Console. Please enable it in Authentication.',
       'too-many-requests' =>
         'Too many attempts. Please wait a moment and try again.',
       'network-request-failed' =>
@@ -242,7 +290,7 @@ class AuthService {
       'missing-android-pkg-name' ||
       'invalid-continue-uri' =>
         'Reset link configuration is incomplete. Please contact support.',
-      _ => 'Sign-in could not be completed. Please try again in a moment.',
+      _ => 'Sign-in could not be completed (${e.code}). Please try again.',
     };
   }
 }

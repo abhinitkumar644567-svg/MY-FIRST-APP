@@ -55,6 +55,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _send() async {
+    if (!widget.me.hasValidPhone) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please add your phone number in Profile to send messages.'),
+        ),
+      );
+      return;
+    }
     final text = _messageController.text.trim();
     if (text.isEmpty || _sending) return;
     _messageController.clear();

@@ -81,6 +81,9 @@ class LocalPreviewFirestoreService implements FirestoreService {
   }
 
   @override
+  Future<void> syncDirectoryOnly(UserProfile profile) async {}
+
+  @override
   Future<void> updateUserProfile({
     required String uid,
     required String fullName,
@@ -515,6 +518,9 @@ class LocalPreviewAuthService implements AuthService {
 
   @override
   Future<void> updateDisplayName(String fullName) async {}
+
+  @override
+  Future<void> ensureProfileSynced(User user) async {}
 
   @override
   Future<void> signOut() async {}

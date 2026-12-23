@@ -7,12 +7,15 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/press_scale.dart';
+import '../../../core/widgets/primary_button.dart';
 import '../../../models/chat_models.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/firestore_service.dart';
+import '../../profile/screens/edit_profile_screen.dart';
 import 'chat_room_screen.dart';
 
 /// WhatsApp-style personal 1-to-1 and global community group chat hub.
+/// Requires a valid saved phone number before unlocking chat features.
 class ChatsScreen extends StatefulWidget {
   const ChatsScreen({super.key, required this.profile});
 
@@ -31,6 +34,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _openEditProfile() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => EditProfileScreen(profile: widget.profile),
+      ),
+    );
   }
 
   Future<void> _openGroupChat() async {
@@ -76,6 +87,97 @@ class _ChatsScreenState extends State<ChatsScreen> {
     );
   }
 
+  /// Shows the user's public Firestore directory details + Start Chat action.
+  /// Private phone numbers and emails remain strictly hidden.
+  void _showUserSheet(DirectoryUser peer) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetCtx) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircleAvatar(
+                radius: 34,
+                backgroundColor: sheetCtx.glass.accentSoft,
+                child: Text(
+                  peer.initials,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: sheetCtx.colors.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                peer.fullName,
+                style: sheetCtx.textStyles.headlineMedium,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                peer.subtitle,
+                style: sheetCtx.textStyles.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: peer.isRecentlyActive
+                      ? sheetCtx.glass.success.withValues(alpha: 0.14)
+                      : sheetCtx.glass.cardMuted,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: peer.isRecentlyActive
+                            ? sheetCtx.glass.success
+                            : sheetCtx.glass.textTertiary,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      peer.isRecentlyActive
+                          ? 'Active recently'
+                          : 'Last seen ${_formatListTime(peer.lastSeen)}',
+                      style: sheetCtx.textStyles.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Private phone number & email are protected by AARTAV privacy rules.',
+                textAlign: TextAlign.center,
+                style: sheetCtx.textStyles.labelSmall,
+              ),
+              const SizedBox(height: 18),
+              PrimaryButton(
+                label: 'Message ${peer.fullName.split(' ').first}',
+                icon: CupertinoIcons.chat_bubble_text_fill,
+                onPressed: () {
+                  Navigator.of(sheetCtx).pop();
+                  _openDirectWithPeer(peer);
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   String _formatListTime(DateTime date) {
     final now = DateTime.now();
     final isToday = now.year == date.year &&
@@ -90,9 +192,84 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final firestore = context.read<FirestoreService>();
     final bottomClearance =
         MediaQuery.paddingOf(context).bottom + AppConstants.bottomNavContentClearance;
+
+    // Phone-number gate: user must save a valid phone number before chatting
+    if (!widget.profile.hasValidPhone) {
+      return SafeArea(
+        bottom: false,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppConstants.maxContentWidth,
+            ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 14, 20, bottomClearance),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Chats', style: context.textStyles.displayMedium),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Personal messages & AARTAV community group.',
+                    style: context.textStyles.bodySmall,
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: GlassSurface(
+                        borderRadius: 28,
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 60,
+                              height: 60,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: context.glass.accentSoft,
+                              ),
+                              child: Icon(
+                                CupertinoIcons.lock_shield_fill,
+                                size: 28,
+                                color: context.colors.primary,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              'Add Phone Number to Unlock Chat',
+                              textAlign: TextAlign.center,
+                              style: context.textStyles.headlineMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'For a safer student community, please save your phone number in your profile before using Personal or Group Chat. '
+                              'Your phone number stays 100% private and hidden from other users.',
+                              textAlign: TextAlign.center,
+                              style: context.textStyles.bodyMedium,
+                            ),
+                            const SizedBox(height: 20),
+                            PrimaryButton(
+                              label: 'Add Phone Number',
+                              icon: CupertinoIcons.phone_fill,
+                              onPressed: _openEditProfile,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final firestore = context.read<FirestoreService>();
 
     return SafeArea(
       bottom: false,
@@ -144,7 +321,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: _searchController,
-                  onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+                  onChanged: (v) =>
+                      setState(() => _searchQuery = v.trim().toLowerCase()),
                   decoration: InputDecoration(
                     hintText: _selectedSegment == 0
                         ? 'Search chats...'
@@ -152,7 +330,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     prefixIcon: const Icon(CupertinoIcons.search, size: 18),
                     suffixIcon: _searchQuery.isNotEmpty
                         ? IconButton(
-                            icon: const Icon(CupertinoIcons.xmark_circle_fill, size: 17),
+                            icon: const Icon(
+                              CupertinoIcons.xmark_circle_fill,
+                              size: 17,
+                            ),
                             onPressed: () {
                               _searchController.clear();
                               setState(() => _searchQuery = '');
@@ -228,194 +409,225 @@ class _ChatsScreenState extends State<ChatsScreen> {
           builder: (context, directSnap) {
             final rooms = (directSnap.data ?? const []).where((r) {
               if (_searchQuery.isEmpty) return true;
-              return r.peerName(widget.profile.uid).toLowerCase().contains(_searchQuery) ||
+              return r
+                      .peerName(widget.profile.uid)
+                      .toLowerCase()
+                      .contains(_searchQuery) ||
                   r.lastMessage.toLowerCase().contains(_searchQuery);
             }).toList();
 
-            return ListView(
-              physics: const BouncingScrollPhysics(),
-              padding: EdgeInsets.only(bottom: bottomClearance),
-              children: [
-                if (matchesGroup)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: PressScale(
-                      onTap: _openGroupChat,
-                      enableHaptics: true,
-                      child: GlassSurface(
-                        borderRadius: 22,
-                        padding: const EdgeInsets.all(14),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 50,
-                              height: 50,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(16),
-                                gradient: const LinearGradient(
-                                  colors: [
-                                    Color(0xFF0EA5E9),
-                                    Color(0xFF14B8A6),
-                                    Color(0xFFA855F7),
-                                  ],
+            return StreamBuilder<List<DirectoryUser>>(
+              stream: firestore.streamUserDirectory(),
+              builder: (context, dirSnap) {
+                final peers = (dirSnap.data ?? const [])
+                    .where((u) => u.uid != widget.profile.uid)
+                    .toList();
+
+                return ListView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: EdgeInsets.only(bottom: bottomClearance),
+                  children: [
+                    if (matchesGroup)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: PressScale(
+                          onTap: _openGroupChat,
+                          enableHaptics: true,
+                          child: GlassSurface(
+                            borderRadius: 22,
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 50,
+                                  height: 50,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(16),
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        Color(0xFF0EA5E9),
+                                        Color(0xFF14B8A6),
+                                        Color(0xFFA855F7),
+                                      ],
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    CupertinoIcons.person_3_fill,
+                                    color: Colors.white,
+                                    size: 24,
+                                  ),
                                 ),
-                              ),
-                              child: const Icon(
-                                CupertinoIcons.person_3_fill,
-                                color: Colors.white,
-                                size: 24,
-                              ),
-                            ),
-                            const SizedBox(width: 13),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
+                                const SizedBox(width: 13),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Expanded(
-                                        child: Text(
-                                          'AARTAV Community',
-                                          style: context.textStyles.titleSmall?.copyWith(
-                                            fontSize: 15.5,
-                                            fontWeight: FontWeight.w700,
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              'AARTAV Community',
+                                              style: context
+                                                  .textStyles.titleSmall
+                                                  ?.copyWith(
+                                                fontSize: 15.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                          if (group != null)
+                                            Text(
+                                              _formatListTime(
+                                                group.lastMessageAt,
+                                              ),
+                                              style: context
+                                                  .textStyles.labelSmall,
+                                            ),
+                                        ],
                                       ),
-                                      if (group != null)
-                                        Text(
-                                          _formatListTime(group.lastMessageAt),
-                                          style: context.textStyles.labelSmall,
-                                        ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        (group?.lastMessage.isNotEmpty ?? false)
+                                            ? '${group!.lastSenderName}: ${group.lastMessage}'
+                                            : 'Global group chat · Tap to message everyone',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: context.textStyles.bodySmall,
+                                      ),
                                     ],
                                   ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    (group?.lastMessage.isNotEmpty ?? false)
-                                        ? '${group!.lastSenderName}: ${group.lastMessage}'
-                                        : 'Global group chat · Tap to message everyone',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: context.textStyles.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ...rooms.map((room) {
+                      final peerName = room.peerName(widget.profile.uid);
+                      final initials = _initialsOf(peerName);
+                      final isMine = room.lastSenderId == widget.profile.uid;
+
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: PressScale(
+                          onTap: () => _openExistingDirect(room),
+                          child: ElevatedSurfaceCard(
+                            borderRadius: 20,
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 24,
+                                  backgroundColor: context.glass.accentSoft,
+                                  child: Text(
+                                    initials,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: context.colors.primary,
+                                    ),
                                   ),
-                                ],
-                              ),
+                                ),
+                                const SizedBox(width: 13),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              peerName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: context
+                                                  .textStyles.titleSmall,
+                                            ),
+                                          ),
+                                          Text(
+                                            _formatListTime(room.lastMessageAt),
+                                            style:
+                                                context.textStyles.labelSmall,
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Row(
+                                        children: [
+                                          if (isMine &&
+                                              room.lastMessage.isNotEmpty) ...[
+                                            Icon(
+                                              Icons.done_all_rounded,
+                                              size: 13,
+                                              color: context.colors.primary,
+                                            ),
+                                            const SizedBox(width: 3),
+                                          ],
+                                          Expanded(
+                                            child: Text(
+                                              room.lastMessage.isNotEmpty
+                                                  ? room.lastMessage
+                                                  : 'Tap to start chatting',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style:
+                                                  context.textStyles.bodySmall,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                    if (peers.isNotEmpty) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+                        child: Text(
+                          'Registered Students (${peers.length})',
+                          style: context.textStyles.labelMedium,
+                        ),
+                      ),
+                      ...peers.take(6).map(
+                            (peer) => Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: _buildUserRow(peer),
+                            ),
+                          ),
+                    ] else if (rooms.isEmpty)
+                      ElevatedSurfaceCard(
+                        borderRadius: 22,
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            Icon(
+                              CupertinoIcons.chat_bubble_2,
+                              size: 32,
+                              color: context.glass.textTertiary,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'No personal chats yet',
+                              style: context.textStyles.titleSmall,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Other students who join AARTAV will appear here automatically. Tap any student to view details or start chatting.',
+                              textAlign: TextAlign.center,
+                              style: context.textStyles.bodySmall,
                             ),
                           ],
                         ),
                       ),
-                    ),
-                  ),
-                if (rooms.isEmpty)
-                  ElevatedSurfaceCard(
-                    borderRadius: 22,
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      children: [
-                        Icon(
-                          CupertinoIcons.chat_bubble_2,
-                          size: 32,
-                          color: context.glass.textTertiary,
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          'No personal chats yet',
-                          style: context.textStyles.titleSmall,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Switch to the People tab to start a private 1-to-1 chat with any AARTAV student.',
-                          textAlign: TextAlign.center,
-                          style: context.textStyles.bodySmall,
-                        ),
-                        const SizedBox(height: 12),
-                        TextButton(
-                          onPressed: () => setState(() => _selectedSegment = 1),
-                          child: const Text('Browse People'),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  ...rooms.map((room) {
-                    final peerName = room.peerName(widget.profile.uid);
-                    final initials = _initialsOf(peerName);
-                    final isMine = room.lastSenderId == widget.profile.uid;
-
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: PressScale(
-                        onTap: () => _openExistingDirect(room),
-                        child: ElevatedSurfaceCard(
-                          borderRadius: 20,
-                          padding: const EdgeInsets.all(14),
-                          child: Row(
-                            children: [
-                              CircleAvatar(
-                                radius: 24,
-                                backgroundColor: context.glass.accentSoft,
-                                child: Text(
-                                  initials,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: context.colors.primary,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 13),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            peerName,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: context.textStyles.titleSmall,
-                                          ),
-                                        ),
-                                        Text(
-                                          _formatListTime(room.lastMessageAt),
-                                          style: context.textStyles.labelSmall,
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Row(
-                                      children: [
-                                        if (isMine && room.lastMessage.isNotEmpty) ...[
-                                          Icon(
-                                            CupertinoIcons.checkmark_alt,
-                                            size: 13,
-                                            color: context.colors.primary,
-                                          ),
-                                          const SizedBox(width: 3),
-                                        ],
-                                        Expanded(
-                                          child: Text(
-                                            room.lastMessage.isNotEmpty
-                                                ? room.lastMessage
-                                                : 'Tap to start chatting',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: context.textStyles.bodySmall,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  }),
-              ],
+                  ],
+                );
+              },
             );
           },
         );
@@ -431,7 +643,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
       stream: firestore.streamUserDirectory(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator(strokeWidth: 2.2));
+          return const Center(
+            child: CircularProgressIndicator(strokeWidth: 2.2),
+          );
         }
 
         final peers = (snapshot.data ?? const [])
@@ -481,76 +695,84 @@ class _ChatsScreenState extends State<ChatsScreen> {
           padding: EdgeInsets.only(bottom: bottomClearance),
           itemCount: peers.length,
           separatorBuilder: (_, _) => const SizedBox(height: 10),
-          itemBuilder: (context, index) {
-            final peer = peers[index];
-            return PressScale(
-              onTap: () => _openDirectWithPeer(peer),
-              child: ElevatedSurfaceCard(
-                borderRadius: 20,
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  children: [
-                    Stack(
-                      children: [
-                        CircleAvatar(
-                          radius: 23,
-                          backgroundColor: context.glass.accentSoft,
-                          child: Text(
-                            peer.initials,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: context.colors.primary,
-                            ),
-                          ),
-                        ),
-                        if (peer.isRecentlyActive)
-                          Positioned(
-                            right: 0,
-                            bottom: 0,
-                            child: Container(
-                              width: 11,
-                              height: 11,
-                              decoration: BoxDecoration(
-                                color: context.glass.success,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: context.glass.cardSurface,
-                                  width: 2,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(width: 13),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            peer.fullName,
-                            style: context.textStyles.titleSmall,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            peer.subtitle,
-                            style: context.textStyles.bodySmall,
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      CupertinoIcons.chat_bubble_text_fill,
-                      size: 19,
-                      color: context.colors.primary,
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
+          itemBuilder: (context, index) => _buildUserRow(peers[index]),
         );
       },
+    );
+  }
+
+  Widget _buildUserRow(DirectoryUser peer) {
+    return PressScale(
+      onTap: () => _showUserSheet(peer),
+      child: ElevatedSurfaceCard(
+        borderRadius: 20,
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Stack(
+              children: [
+                CircleAvatar(
+                  radius: 23,
+                  backgroundColor: context.glass.accentSoft,
+                  child: Text(
+                    peer.initials,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: context.colors.primary,
+                    ),
+                  ),
+                ),
+                if (peer.isRecentlyActive)
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      width: 11,
+                      height: 11,
+                      decoration: BoxDecoration(
+                        color: context.glass.success,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: context.glass.cardSurface,
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 13),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    peer.fullName,
+                    style: context.textStyles.titleSmall,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    peer.subtitle,
+                    style: context.textStyles.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Chat with ${peer.fullName}',
+              style: IconButton.styleFrom(
+                backgroundColor: context.glass.accentSoft,
+              ),
+              onPressed: () => _openDirectWithPeer(peer),
+              icon: Icon(
+                CupertinoIcons.chat_bubble_text_fill,
+                size: 18,
+                color: context.colors.primary,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
