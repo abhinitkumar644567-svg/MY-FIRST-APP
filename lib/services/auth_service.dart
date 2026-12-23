@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
 import '../core/constants/app_constants.dart';
 import '../models/user_profile.dart';
 import 'firestore_service.dart';
+import 'local_prefs_service.dart';
 
 /// User-friendly authentication exception carrying a clean UI message.
 class AuthFailure implements Exception {
@@ -16,34 +19,86 @@ class AuthFailure implements Exception {
   String toString() => message;
 }
 
-/// Real Firebase Authentication service using Firebase's official OAuth provider
-/// flow for Google Sign-In on Android/iOS (`signInWithProvider`) and popup on Web.
-///
-/// New Google users are allowed straight into the app using their Google account
-/// name, while Firestore profile & public directory docs are created reliably
-/// without ever failing the sign-in itself if Firestore is slow to initialize.
+/// High-speed Firebase Authentication service with:
+/// - Official Google OAuth flow (`signInWithProvider` on Android/iOS, popup on Web)
+/// - Zero blocking Firestore waterfalls on login / Google Sign-In
+/// - Cached ID token with silent background refresh
+/// - Local verified profile caching for instant cold-start hydration
 class AuthService {
   AuthService({
     FirebaseAuth? auth,
     FirestoreService? firestoreService,
+    LocalPrefsService? prefsService,
   })  : _auth = auth ?? FirebaseAuth.instance,
-        _firestore = firestoreService ?? FirestoreService();
+        _firestore = firestoreService ?? FirestoreService(),
+        _prefs = prefsService ?? const LocalPrefsService();
 
   final FirebaseAuth _auth;
   final FirestoreService _firestore;
+  final LocalPrefsService _prefs;
+
+  String? _cachedIdToken;
+  DateTime? _cachedTokenAt;
+  String? _cachedTokenUid;
+  Future<String?>? _inFlightTokenRefresh;
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
 
   User? get currentUser => _auth.currentUser;
 
-  Future<String?> getIdToken() async {
+  /// Returns a cached ID token immediately when fresh (< 45 min), or refreshes
+  /// silently in the background / coalesces concurrent requests.
+  Future<String?> getIdToken({bool forceRefresh = false}) async {
     final user = _auth.currentUser;
-    if (user == null) return null;
-    return user.getIdToken();
+    if (user == null) {
+      _clearTokenCache();
+      return null;
+    }
+
+    final now = DateTime.now();
+    final isFresh = !forceRefresh &&
+        _cachedIdToken != null &&
+        _cachedTokenUid == user.uid &&
+        _cachedTokenAt != null &&
+        now.difference(_cachedTokenAt!).inMinutes < 45;
+
+    if (isFresh) return _cachedIdToken;
+
+    final existing = _inFlightTokenRefresh;
+    if (existing != null && !forceRefresh) return existing;
+
+    final future = user.getIdToken(forceRefresh).then((token) {
+      if (token != null && token.isNotEmpty) {
+        _cachedIdToken = token;
+        _cachedTokenUid = user.uid;
+        _cachedTokenAt = DateTime.now();
+      }
+      return token;
+    }).catchError((Object e) {
+      debugPrint('Silent token refresh skipped: $e');
+      return _cachedIdToken;
+    }).whenComplete(() {
+      _inFlightTokenRefresh = null;
+    });
+
+    _inFlightTokenRefresh = future;
+    return future;
   }
 
-  /// Registers a student account with email & password and atomically creates
-  /// private `users/{uid}` and public chat-safe `userDirectory/{uid}` docs.
+  /// Triggers a non-blocking token refresh after cold launch / resume.
+  void warmUpTokenInBackground() {
+    if (_auth.currentUser == null) return;
+    unawaited(getIdToken());
+  }
+
+  void _clearTokenCache() {
+    _cachedIdToken = null;
+    _cachedTokenAt = null;
+    _cachedTokenUid = null;
+  }
+
+  /// Registers a student account with email & password and writes both private
+  /// `users/{uid}` and public `userDirectory/{uid}` docs without hanging login.
   Future<UserCredential> registerWithEmail({
     required String fullName,
     required String phone,
@@ -64,7 +119,6 @@ class AuthService {
       final user = credential.user;
       if (user != null) {
         final cleanName = fullName.trim();
-        await user.updateDisplayName(cleanName);
         final cleanPhone = phone.trim();
         final profile = UserProfile(
           uid: user.uid,
@@ -84,11 +138,19 @@ class AuthService {
           goal: goal?.trim(),
           profileCompleted: cleanName.length >= 2 && cleanPhone.length >= 10,
         );
-        try {
-          await _firestore.createUserProfile(profile);
-        } catch (e) {
-          debugPrint('Deferred profile sync after register: $e');
-        }
+        // Cache immediately for instant UI display
+        unawaited(_prefs.saveCachedProfile(profile));
+        // Run displayName + Firestore write in parallel so registration feels snappy
+        unawaited(
+          Future.wait<void>([
+            user.updateDisplayName(cleanName).catchError((Object e) {
+              debugPrint('Non-fatal displayName update error: $e');
+            }),
+            _firestore.createUserProfile(profile).catchError((Object e) {
+              debugPrint('Deferred profile sync after register: $e');
+            }),
+          ]),
+        );
       }
       return credential;
     } on FirebaseAuthException catch (e) {
@@ -101,7 +163,8 @@ class AuthService {
     }
   }
 
-  /// Signs in an existing student with email & password.
+  /// Signs in with email & password. Post-login Firestore sync runs in the
+  /// background so login transitions to Home instantly!
   Future<UserCredential> signInWithEmail({
     required String email,
     required String password,
@@ -119,13 +182,8 @@ class AuthService {
       );
       final user = credential.user;
       if (user != null) {
-        // Non-fatal sync so transient Firestore latency never blocks login
-        try {
-          await _ensureUserProfileExists(user);
-          await _firestore.touchLastLogin(user.uid);
-        } catch (e) {
-          debugPrint('Non-fatal profile sync error on email sign-in: $e');
-        }
+        warmUpTokenInBackground();
+        unawaited(_syncInBackground(user));
       }
       return credential;
     } on FirebaseAuthException catch (e) {
@@ -134,8 +192,7 @@ class AuthService {
   }
 
   /// Direct Google Authentication supporting both existing and brand-new users.
-  /// Opens Google's official OAuth screen (with full 2-Step Verification code
-  /// and "Yes, it's me" phone number-matching prompt support).
+  /// Never blocks UI routing on Firestore reads/writes.
   Future<UserCredential?> signInWithGoogle() async {
     try {
       final provider = GoogleAuthProvider()
@@ -149,13 +206,8 @@ class AuthService {
 
       final user = credential.user;
       if (user != null) {
-        // Never fail a valid Google sign-in if Firestore profile write hits delay
-        try {
-          await _ensureUserProfileExists(user);
-          await _firestore.touchLastLogin(user.uid);
-        } catch (e) {
-          debugPrint('Non-fatal Firestore sync error on Google sign-in: $e');
-        }
+        warmUpTokenInBackground();
+        unawaited(_syncInBackground(user));
       }
       return credential;
     } on FirebaseAuthException catch (e) {
@@ -172,8 +224,17 @@ class AuthService {
     } catch (e) {
       debugPrint('Unexpected Google sign-in error: $e');
       throw const AuthFailure(
-        'Google sign-in could not be completed. Please check internet connection and try again.',
+        'Google sign-in could not be completed. Please check your internet connection and try again.',
       );
+    }
+  }
+
+  Future<void> _syncInBackground(User user) async {
+    try {
+      await _ensureUserProfileExists(user);
+      await _firestore.touchLastLogin(user.uid);
+    } catch (e) {
+      debugPrint('Non-fatal background profile sync error: $e');
     }
   }
 
@@ -211,10 +272,15 @@ class AuthService {
     await user.updateDisplayName(fullName.trim());
   }
 
-  /// Signs out cleanly from Firebase Auth.
+  /// Signs out cleanly and wipes in-memory token + cached profile.
   Future<void> signOut() async {
+    final uid = _auth.currentUser?.uid;
+    _clearTokenCache();
     try {
       await _auth.signOut();
+      if (uid != null) {
+        unawaited(_prefs.clearCachedProfile(uid));
+      }
     } on FirebaseAuthException catch (e) {
       throw AuthFailure(_mapFirebaseAuthError(e), code: e.code);
     }
@@ -233,7 +299,7 @@ class AuthService {
         : UserProfile.deriveNameFromEmail(user.email ?? '');
 
     if (existing != null) {
-      // Also make sure older accounts are present in public chat directory
+      unawaited(_prefs.saveCachedProfile(existing));
       await _firestore.syncDirectoryOnly(
         existing.copyWith(
           fullName: existing.fullName.trim().isNotEmpty
@@ -260,37 +326,37 @@ class AuthService {
       profileCompleted: false,
     );
     await _firestore.createUserProfile(profile);
+    unawaited(_prefs.saveCachedProfile(profile));
   }
 
   String _mapFirebaseAuthError(FirebaseAuthException e) {
-    return switch (e.code) {
-      'invalid-email' => 'Please enter a valid email address.',
-      'user-disabled' =>
-        'This account has been disabled. Please contact AARTAV support.',
-      'user-not-found' => 'No account was found with this email address.',
-      'wrong-password' => 'Incorrect password. Please try again.',
-      'invalid-credential' =>
-        'The email or password you entered is incorrect.',
-      'email-already-in-use' =>
-        'An account already exists with this email address.',
-      'weak-password' =>
-        'Please choose a stronger password (at least 8 characters with letters and numbers).',
-      'operation-not-allowed' =>
-        'Google / Email sign-in is disabled in Firebase Console. Please enable it in Authentication.',
-      'too-many-requests' =>
-        'Too many attempts. Please wait a moment and try again.',
-      'network-request-failed' =>
-        'No internet connection. Please check your network and retry.',
-      'unauthorized-domain' =>
-        'This domain is not authorized in Firebase Auth settings.',
-      'popup-blocked' =>
-        'Your browser blocked the sign-in popup. Please allow popups and retry.',
-      'account-exists-with-different-credential' =>
-        'This email is already registered with a different sign-in method. Try signing in with Email & Password or Google.',
-      'missing-android-pkg-name' ||
-      'invalid-continue-uri' =>
-        'Reset link configuration is incomplete. Please contact support.',
-      _ => 'Sign-in could not be completed (${e.code}). Please try again.',
-    };
+    switch (e.code) {
+      case 'invalid-email':
+        return 'Please enter a valid email address.';
+      case 'user-disabled':
+        return 'This account has been disabled. Contact AARTAV support.';
+      case 'user-not-found':
+      case 'invalid-credential':
+      case 'wrong-password':
+        return 'Incorrect email or password. Please double-check and try again.';
+      case 'email-already-in-use':
+        return 'An account already exists for this email. Try signing in instead.';
+      case 'weak-password':
+        return 'Please choose a stronger password (at least 6 characters).';
+      case 'network-request-failed':
+        return 'No internet connection detected. Check your network and retry.';
+      case 'too-many-requests':
+        return 'Too many attempts. Please wait a moment and try again.';
+      case 'operation-not-allowed':
+        return 'This sign-in method is not enabled in Firebase Authentication yet.';
+      case 'account-exists-with-different-credential':
+        return 'This email is linked to another sign-in method. Sign in with your original method.';
+      case 'internal-error':
+        return 'Google sign-in encountered a temporary error. Please retry.';
+      default:
+        return e.message?.isNotEmpty == true
+            ? '${e.message!} (${e.code})'
+            : 'Authentication could not be completed (${e.code}). Please try again.';
+    }
   }
 }

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_constants.dart';
@@ -8,6 +11,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/ntps_logo.dart';
 import '../../../core/widgets/primary_button.dart';
+import '../../../models/ai_quota.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/ai_assistant_service.dart';
@@ -16,9 +20,12 @@ import '../../../services/firestore_service.dart';
 import '../../../services/local_prefs_service.dart';
 import '../../../services/offline_ai_engine.dart';
 
-/// AARTAV AI hybrid assistant: instant lightweight offline personal engine
-/// (greetings, profile/progress/notes/scores, math, study plans) with optional
-/// live Gemini API fallback configured safely on-device or via `--dart-define`.
+/// Maximum-strength AARTAV AI Chat screen:
+/// - Memoized Firestore streams (zero listener churn)
+/// - Real-time SSE streaming bubble + typing indicator
+/// - Per-user daily quota pill for shared app Gemini API (~100 students/day)
+/// - Strict BYOK key separation (never exposes the shared app env key!)
+/// - Follow-up chips, date dividers, jump-to-latest pill & keyboard-safe bar
 class AiChatScreen extends StatefulWidget {
   const AiChatScreen({super.key, required this.profile});
 
@@ -31,19 +38,38 @@ class AiChatScreen extends StatefulWidget {
 class _AiChatScreenState extends State<AiChatScreen> {
   final _inputController = TextEditingController();
   final _scrollController = ScrollController();
-  final _aiService = const AiAssistantService();
+  final _aiService = AiAssistantService();
   final _prefs = const LocalPrefsService();
+
+  Stream<List<AiChatMessage>>? _messagesStream;
+  Stream<AiQuotaStatus>? _quotaStream;
+  StreamSubscription<Map<String, SubjectProgress>>? _progressSub;
+  StreamSubscription<List<StudyNote>>? _notesSub;
+  StreamSubscription<List<TestAttempt>>? _attemptsSub;
+  StreamSubscription<AiStreamEvent>? _activeAiSub;
+
+  Map<String, SubjectProgress> _progressCache = const {};
+  List<StudyNote> _notesCache = const [];
+  List<TestAttempt> _attemptsCache = const [];
+  List<AiChatMessage> _latestHistory = const [];
 
   String _selectedSubjectId = AppSubjects.all.first.id;
   bool _sending = false;
-  bool _hasGeminiKey = false;
+  bool _hasByokKey = false;
+  bool _showJumpToLatest = false;
+  bool _quotaExhaustedBanner = false;
   String _selectedModel = AppConstants.defaultGeminiModel;
+  String _streamingText = '';
+  String _streamingSource = 'gemini';
+  String? _lastReplySource;
+  List<String> _followUps = const [];
 
   static const _starterPrompts = [
     'Hi AARTAV',
     'My progress',
-    'My notes',
-    '25 * 14',
+    'quad 1 -5 6',
+    '36 km/h to m/s',
+    'Newton laws',
     'Study plan',
   ];
 
@@ -55,24 +81,78 @@ class _AiChatScreenState extends State<AiChatScreen> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_handleScroll);
+    _initStreams();
     _loadAiStatus();
   }
 
+  void _initStreams() {
+    final firestore = context.read<FirestoreService>();
+    final uid = widget.profile.uid;
+    _messagesStream = firestore.streamAiMessages(uid);
+    _quotaStream = firestore.streamAiQuota(uid);
+    _progressSub = firestore.streamSubjectProgress(uid).listen(
+          (m) => _progressCache = m,
+          onError: (_) {},
+        );
+    _notesSub = firestore.streamNotes(uid).listen(
+          (n) => _notesCache = n,
+          onError: (_) {},
+        );
+    _attemptsSub = firestore.streamTestAttempts(uid).listen(
+          (a) => _attemptsCache = a,
+          onError: (_) {},
+        );
+  }
+
+  void _handleScroll() {
+    if (!_scrollController.hasClients) return;
+    final distFromBottom =
+        _scrollController.position.maxScrollExtent - _scrollController.offset;
+    final shouldShow = distFromBottom > 180;
+    if (shouldShow != _showJumpToLatest && mounted) {
+      setState(() => _showJumpToLatest = shouldShow);
+    }
+  }
+
   Future<void> _loadAiStatus() async {
-    final hasKey = await _aiService.hasGeminiKey();
+    final hasByok = await _prefs.hasUserByokKey();
     final model = await _prefs.getGeminiModel();
     if (!mounted) return;
     setState(() {
-      _hasGeminiKey = hasKey;
+      _hasByokKey = hasByok;
       _selectedModel = model;
+      if (hasByok) _quotaExhaustedBanner = false;
     });
   }
 
   @override
   void dispose() {
-    _inputController.dispose();
+    _activeAiSub?.cancel();
+    _progressSub?.cancel();
+    _notesSub?.cancel();
+    _attemptsSub?.cancel();
+    _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
+    _inputController.dispose();
+    _aiService.dispose();
     super.dispose();
+  }
+
+  void _scrollToBottom({bool animated = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollController.hasClients) return;
+      final target = _scrollController.position.maxScrollExtent + 160;
+      if (animated) {
+        _scrollController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        );
+      } else {
+        _scrollController.jumpTo(target);
+      }
+    });
   }
 
   Future<void> _sendMessage([String? preset]) async {
@@ -80,7 +160,13 @@ class _AiChatScreenState extends State<AiChatScreen> {
     if (text.isEmpty || _sending) return;
 
     _inputController.clear();
-    setState(() => _sending = true);
+    setState(() {
+      _sending = true;
+      _streamingText = '';
+      _streamingSource = _hasByokKey ? 'byok' : 'gemini';
+      _followUps = const [];
+    });
+    _scrollToBottom();
 
     final firestore = context.read<FirestoreService>();
     final authService = context.read<AuthService>();
@@ -88,51 +174,74 @@ class _AiChatScreenState extends State<AiChatScreen> {
     final uid = widget.profile.uid;
 
     try {
-      await firestore.addAiMessage(
-        uid: uid,
-        role: 'user',
-        content: text,
-        subjectId: _selectedSubjectId,
+      // Save user prompt asynchronously without blocking local AI response!
+      unawaited(
+        firestore.addAiMessage(
+          uid: uid,
+          role: 'user',
+          content: text,
+          subjectId: _selectedSubjectId,
+        ),
       );
-
-      // Snapshot live student data for offline personal access intents
-      final progressMap = await firestore.streamSubjectProgress(uid).first;
-      final notes = await firestore.streamNotes(uid).first;
-      final attempts = await firestore.streamTestAttempts(uid).first;
 
       final studentContext = AssistantStudentContext(
         profile: widget.profile,
-        progressMap: progressMap,
-        notes: notes,
-        attempts: attempts,
+        progressMap: _progressCache,
+        notes: _notesCache,
+        attempts: _attemptsCache,
         selectedSubjectName: subject.name,
+        recentHistory: _latestHistory,
       );
 
       final idToken = await authService.getIdToken();
-      final reply = await _aiService.sendPrompt(
-        prompt: text,
-        studentContext: studentContext,
-        idToken: idToken,
-      );
+      final completer = Completer<AiStreamEvent?>();
+      AiStreamEvent? lastEvent;
 
-      await firestore.addAiMessage(
-        uid: uid,
-        role: 'assistant',
-        content: reply.text,
-        subjectId: _selectedSubjectId,
-      );
+      await _activeAiSub?.cancel();
+      _activeAiSub = _aiService
+          .streamPrompt(
+            prompt: text,
+            studentContext: studentContext,
+            firestore: firestore,
+            idToken: idToken,
+          )
+          .listen(
+            (event) {
+              lastEvent = event;
+              if (!mounted) return;
+              if (!event.isDone) {
+                setState(() {
+                  _streamingText = event.accumulatedText;
+                  _streamingSource = event.source;
+                });
+                if (!_showJumpToLatest) _scrollToBottom(animated: false);
+              }
+            },
+            onError: (Object err) {
+              if (!completer.isCompleted) completer.completeError(err);
+            },
+            onDone: () {
+              if (!completer.isCompleted) completer.complete(lastEvent);
+            },
+          );
 
-      if (_scrollController.hasClients) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_scrollController.hasClients) {
-            _scrollController.animateTo(
-              _scrollController.position.maxScrollExtent + 160,
-              duration: const Duration(milliseconds: 280),
-              curve: Curves.easeOutCubic,
-            );
-          }
-        });
+      final finalEvent = await completer.future;
+      if (finalEvent != null && finalEvent.accumulatedText.trim().isNotEmpty) {
+        await firestore.addAiMessage(
+          uid: uid,
+          role: 'assistant',
+          content: finalEvent.accumulatedText.trim(),
+          subjectId: _selectedSubjectId,
+        );
+        if (mounted) {
+          setState(() {
+            _lastReplySource = finalEvent.source;
+            _followUps = finalEvent.suggestedFollowUps;
+            _quotaExhaustedBanner = finalEvent.quotaExhausted;
+          });
+        }
       }
+      _scrollToBottom();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -140,13 +249,20 @@ class _AiChatScreenState extends State<AiChatScreen> {
         );
       }
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _streamingText = '';
+        });
+      }
     }
   }
 
+  /// Opens BYOK settings sheet. Strictly reads ONLY the user's saved key
+  /// (`getUserByokApiKey`), NEVER displaying the shared app env key!
   Future<void> _openGeminiSettings() async {
-    final existingKey = await _prefs.getGeminiApiKey();
-    final keyController = TextEditingController(text: existingKey);
+    final existingByok = await _prefs.getUserByokApiKey();
+    final keyController = TextEditingController(text: existingByok);
     var model = _selectedModel;
     var obscure = true;
 
@@ -179,8 +295,9 @@ class _AiChatScreenState extends State<AiChatScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'AARTAV AI runs offline by default for greetings, personal progress, notes, scores, math, and study plans. '
-                      'Optionally add your own Gemini API key below (stored only on this device) for deep/external questions.',
+                      'Local offline AI is always free and unlimited. '
+                      '${_aiService.hasSharedAppAi ? "Shared Gemini AI allows ${AppConstants.dailySharedAiLimit} live queries per student per day (resets UTC midnight)." : "No shared server key is configured in this build."} '
+                      'Add your own Gemini API key below (stored only on your device) to bypass the daily limit.',
                       style: sheetCtx.textStyles.bodySmall,
                     ),
                     const SizedBox(height: 16),
@@ -188,7 +305,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                       controller: keyController,
                       obscureText: obscure,
                       decoration: InputDecoration(
-                        labelText: 'Gemini API Key (Optional)',
+                        labelText: 'Your Gemini API Key (BYOK — Optional)',
                         hintText: 'AIza...',
                         prefixIcon: const Icon(CupertinoIcons.lock, size: 18),
                         suffixIcon: IconButton(
@@ -239,14 +356,16 @@ class _AiChatScreenState extends State<AiChatScreen> {
                           SnackBar(
                             content: Text(
                               keyController.text.trim().isEmpty
-                                  ? 'Offline-only mode active.'
-                                  : 'Gemini API saved locally on device.',
+                                  ? (_aiService.hasSharedAppAi
+                                      ? 'Using shared daily quota (${AppConstants.dailySharedAiLimit}/day).'
+                                      : 'Offline AI mode active.')
+                                  : 'Personal Gemini API key saved on device (unlimited BYOK).',
                             ),
                           ),
                         );
                       },
                     ),
-                    if (existingKey.isNotEmpty) ...[
+                    if (existingByok.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       TextButton(
                         onPressed: () async {
@@ -255,7 +374,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                           if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
                         },
                         child: Text(
-                          'Remove Saved API Key',
+                          'Remove Personal API Key',
                           style: TextStyle(color: sheetCtx.colors.error),
                         ),
                       ),
@@ -297,15 +416,45 @@ class _AiChatScreenState extends State<AiChatScreen> {
     );
     if (confirm == true && mounted) {
       await context.read<FirestoreService>().clearAiMessages(widget.profile.uid);
+      if (mounted) {
+        setState(() {
+          _followUps = const [];
+          _lastReplySource = null;
+        });
+      }
     }
+  }
+
+  String _dayLabel(DateTime date) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final msgDay = DateTime(date.year, date.month, date.day);
+    final diff = today.difference(msgDay).inDays;
+    if (diff == 0) return 'Today';
+    if (diff == 1) return 'Yesterday';
+    return DateFormat('d MMM yyyy').format(date);
+  }
+
+  String _sourceLabel(String src) {
+    return switch (src) {
+      'byok' => 'BYOK Gemini',
+      'gemini' => 'Gemini Live',
+      'endpoint' => 'AARTAV Cloud',
+      'cache' => 'Instant Cache',
+      'quota' => 'Daily Limit',
+      _ => 'Offline AI',
+    };
   }
 
   @override
   Widget build(BuildContext context) {
-    final firestore = context.read<FirestoreService>();
-    final bottomNavSpace =
-        MediaQuery.paddingOf(context).bottom + AppConstants.bottomNavHeight + 24;
-    final onlineEnabled = _hasGeminiKey || _aiService.isEndpointConfigured;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 40;
+    final bottomPadding = keyboardOpen
+        ? 8.0
+        : MediaQuery.paddingOf(context).bottom +
+            AppConstants.bottomNavHeight +
+            20;
+    final sharedConfigured = _aiService.hasSharedAppAi;
 
     return SafeArea(
       bottom: false,
@@ -317,8 +466,9 @@ class _AiChatScreenState extends State<AiChatScreen> {
           ),
           child: Column(
             children: [
+              // Sticky Liquid Glass top bar with live quota badge
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+                padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
                 child: Row(
                   children: [
                     ClipRRect(
@@ -336,7 +486,6 @@ class _AiChatScreenState extends State<AiChatScreen> {
                         children: [
                           Row(
                             mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
                               const AartavWordmark(
                                 fontSize: 17,
@@ -369,44 +518,65 @@ class _AiChatScreenState extends State<AiChatScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 1),
-                          Row(
-                            children: [
-                              Container(
-                                width: 7,
-                                height: 7,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: onlineEnabled
-                                      ? const Color(0xFFA855F7)
-                                      : const Color(0xFF14B8A6),
-                                ),
-                              ),
-                              const SizedBox(width: 5),
-                              Flexible(
-                                child: Text(
-                                  onlineEnabled
-                                      ? 'Offline + Gemini Ready'
-                                      : 'Lightweight Offline Mode',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: context.textStyles.labelSmall?.copyWith(
-                                    color: context.glass.textSecondary,
+                          const SizedBox(height: 2),
+                          StreamBuilder<AiQuotaStatus>(
+                            stream: _quotaStream,
+                            initialData: AiQuotaStatus.initial(),
+                            builder: (context, qSnap) {
+                              final quota =
+                                  qSnap.data ?? AiQuotaStatus.initial();
+                              final String label;
+                              final Color dotColor;
+                              if (_hasByokKey) {
+                                label = 'BYOK · Unlimited Gemini';
+                                dotColor = const Color(0xFFA855F7);
+                              } else if (sharedConfigured) {
+                                label = quota.isExhausted
+                                    ? '0/${quota.limit} left · Resets in ${AiQuotaStatus.formatResetCountdown()}'
+                                    : '${quota.remaining}/${quota.limit} Gemini left today';
+                                dotColor = quota.isExhausted
+                                    ? context.colors.error
+                                    : const Color(0xFF0EA5E9);
+                              } else {
+                                label = 'Offline AI Unlimited';
+                                dotColor = const Color(0xFF14B8A6);
+                              }
+                              return Row(
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: dotColor,
+                                    ),
                                   ),
-                                ),
-                              ),
-                            ],
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: context.textStyles.labelSmall
+                                          ?.copyWith(
+                                        color: context.glass.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
                           ),
                         ],
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Gemini API settings',
+                      tooltip: 'AI & BYOK settings',
                       onPressed: _openGeminiSettings,
                       icon: Icon(
                         CupertinoIcons.slider_horizontal_3,
                         size: 19,
-                        color: onlineEnabled
+                        color: _hasByokKey || sharedConfigured
                             ? context.colors.primary
                             : context.glass.textSecondary,
                       ),
@@ -423,8 +593,9 @@ class _AiChatScreenState extends State<AiChatScreen> {
                   ],
                 ),
               ),
+              // Subject pills
               SizedBox(
-                height: 38,
+                height: 36,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -460,157 +631,398 @@ class _AiChatScreenState extends State<AiChatScreen> {
                   }).toList(),
                 ),
               ),
-              const SizedBox(height: 10),
+              if (_quotaExhaustedBanner && !_hasByokKey)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: GlassSurface(
+                    borderRadius: 16,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          CupertinoIcons.hourglass,
+                          size: 18,
+                          color: context.colors.error,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Daily shared limit reached. Offline AI is still unlimited!',
+                            style: context.textStyles.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _openGeminiSettings,
+                          child: const Text('Add Key'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              // Message list + streaming bubble + jump-to-latest button
               Expanded(
-                child: StreamBuilder<List<AiChatMessage>>(
-                  stream: firestore.streamAiMessages(widget.profile.uid),
-                  builder: (context, snapshot) {
-                    final messages = snapshot.data ?? const [];
-                    if (messages.isEmpty) {
-                      return ListView(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                        children: [
-                          GlassSurface(
-                            borderRadius: 24,
-                            padding: const EdgeInsets.all(20),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    gradient: const LinearGradient(
-                                      colors: [
-                                        Color(0xFF38BDF8),
-                                        Color(0xFF2DD4BF),
-                                        Color(0xFFA855F7),
-                                      ],
-                                    ),
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  child: const Icon(
-                                    CupertinoIcons.sparkles,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  'Hi ${widget.profile.firstName}, ask AARTAV anything',
-                                  style: context.textStyles.titleLarge,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  onlineEnabled
-                                      ? 'Instant offline personal assistant + Gemini ($_selectedModel) for deep answers.'
-                                      : 'Works offline instantly for greetings, progress, notes, scores, math & study tips. Tap the settings icon anytime to connect Gemini API.',
-                                  style: context.textStyles.bodySmall,
-                                ),
-                                const SizedBox(height: 14),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: _starterPrompts.map((prompt) {
-                                    return ActionChip(
-                                      label: Text(prompt),
-                                      onPressed: () => _sendMessage(prompt),
-                                      backgroundColor: context.glass.cardMuted,
-                                      side: BorderSide(
-                                        color: context.glass.cardBorder,
-                                      ),
-                                      labelStyle: context
-                                          .textStyles.bodySmall
-                                          ?.copyWith(
-                                        color: context.colors.onSurface,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                      shape: RoundedRectangleBorder(
+                child: Stack(
+                  children: [
+                    StreamBuilder<List<AiChatMessage>>(
+                      stream: _messagesStream,
+                      builder: (context, snapshot) {
+                        final messages = snapshot.data ?? const [];
+                        _latestHistory = messages;
+
+                        if (messages.isEmpty && !_sending) {
+                          return ListView(
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                            children: [
+                              GlassSurface(
+                                borderRadius: 24,
+                                padding: const EdgeInsets.all(20),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        gradient: const LinearGradient(
+                                          colors: [
+                                            Color(0xFF38BDF8),
+                                            Color(0xFF2DD4BF),
+                                            Color(0xFFA855F7),
+                                          ],
+                                        ),
                                         borderRadius: BorderRadius.circular(14),
                                       ),
-                                    );
-                                  }).toList(),
+                                      child: const Icon(
+                                        CupertinoIcons.sparkles,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      'Hi ${widget.profile.firstName}, ask AARTAV anything',
+                                      style: context.textStyles.titleLarge,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      _hasByokKey
+                                          ? 'Instant local AI + your unlimited Gemini ($_selectedModel) streaming.'
+                                          : sharedConfigured
+                                              ? 'Unlimited offline AI + ${AppConstants.dailySharedAiLimit} free shared Gemini answers/day. Add your own key anytime in Settings.'
+                                              : '60+ bilingual study topics, math, units & personal data work offline instantly. Connect Gemini API in Settings for live answers.',
+                                      style: context.textStyles.bodySmall,
+                                    ),
+                                    const SizedBox(height: 14),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: _starterPrompts.map((prompt) {
+                                        return ActionChip(
+                                          label: Text(prompt),
+                                          onPressed: () => _sendMessage(prompt),
+                                          backgroundColor:
+                                              context.glass.cardMuted,
+                                          side: BorderSide(
+                                            color: context.glass.cardBorder,
+                                          ),
+                                          labelStyle: context
+                                              .textStyles.bodySmall
+                                              ?.copyWith(
+                                            color: context.colors.onSurface,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                          ),
+                                        );
+                                      }).toList(),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          );
+                        }
+
+                        final totalItems = messages.length +
+                            (_sending ? 1 : 0) +
+                            (!_sending && _followUps.isNotEmpty ? 1 : 0);
+
+                        return ListView.builder(
+                          controller: _scrollController,
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
+                          itemCount: totalItems,
+                          itemBuilder: (context, index) {
+                            // Streaming / typing indicator bubble
+                            if (_sending && index == messages.length) {
+                              return Align(
+                                alignment: Alignment.centerLeft,
+                                child: Container(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 460),
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 11,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: context.glass.cardSurface,
+                                    borderRadius: const BorderRadius.only(
+                                      topLeft: Radius.circular(18),
+                                      topRight: Radius.circular(18),
+                                      bottomLeft: Radius.circular(5),
+                                      bottomRight: Radius.circular(18),
+                                    ),
+                                    border: Border.all(
+                                      color: context.glass.cardBorder,
+                                    ),
+                                  ),
+                                  child: _streamingText.isEmpty
+                                      ? Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const SizedBox(
+                                              width: 14,
+                                              height: 14,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Text(
+                                              'Thinking (${_sourceLabel(_streamingSource)})...',
+                                              style:
+                                                  context.textStyles.bodySmall,
+                                            ),
+                                          ],
+                                        )
+                                      : _FormattedMessageText(
+                                          text: '$_streamingText ▌',
+                                          color: context.colors.onSurface,
+                                        ),
+                                ),
+                              );
+                            }
+
+                            // Follow-up chips after latest assistant reply
+                            if (!_sending &&
+                                _followUps.isNotEmpty &&
+                                index == messages.length) {
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: _followUps
+                                      .map(
+                                        (chip) => ActionChip(
+                                          label: Text(chip),
+                                          onPressed: () => _sendMessage(chip),
+                                          visualDensity: VisualDensity.compact,
+                                          backgroundColor:
+                                              context.glass.accentSoft,
+                                          side: BorderSide.none,
+                                          labelStyle: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: context.colors.primary,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
+                                ),
+                              );
+                            }
+
+                            final msg = messages[index];
+                            final isUser = msg.isUser;
+                            final prev = index > 0 ? messages[index - 1] : null;
+                            final showDatePill = prev == null ||
+                                _dayLabel(prev.createdAt) !=
+                                    _dayLabel(msg.createdAt);
+                            final isLatestAssistant = !isUser &&
+                                index == messages.length - 1 &&
+                                _lastReplySource != null;
+
+                            return Column(
+                              children: [
+                                if (showDatePill)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: context.glass.cardMuted,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        _dayLabel(msg.createdAt),
+                                        style: context.textStyles.labelSmall
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                Align(
+                                  alignment: isUser
+                                      ? Alignment.centerRight
+                                      : Alignment.centerLeft,
+                                  child: Container(
+                                    constraints:
+                                        const BoxConstraints(maxWidth: 460),
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    padding: const EdgeInsets.fromLTRB(
+                                      14,
+                                      10,
+                                      12,
+                                      8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isUser
+                                          ? context.colors.primary
+                                          : context.glass.cardSurface,
+                                      borderRadius: BorderRadius.only(
+                                        topLeft: const Radius.circular(18),
+                                        topRight: const Radius.circular(18),
+                                        bottomLeft:
+                                            Radius.circular(isUser ? 18 : 5),
+                                        bottomRight:
+                                            Radius.circular(isUser ? 5 : 18),
+                                      ),
+                                      border: isUser
+                                          ? null
+                                          : Border.all(
+                                              color: context.glass.cardBorder,
+                                            ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        _FormattedMessageText(
+                                          text: msg.content,
+                                          color: isUser
+                                              ? Colors.white
+                                              : context.colors.onSurface,
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (isLatestAssistant) ...[
+                                              Text(
+                                                _sourceLabel(_lastReplySource!),
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: context.colors.primary,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                            ],
+                                            Text(
+                                              DateFormat('h:mm a')
+                                                  .format(msg.createdAt),
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                color: isUser
+                                                    ? Colors.white
+                                                        .withValues(alpha: 0.78)
+                                                    : context
+                                                        .glass.textTertiary,
+                                              ),
+                                            ),
+                                            if (isUser) ...[
+                                              const SizedBox(width: 3),
+                                              Icon(
+                                                Icons.done_all_rounded,
+                                                size: 13,
+                                                color: Colors.white
+                                                    .withValues(alpha: 0.85),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ],
-                            ),
-                          ),
-                        ],
-                      );
-                    }
-
-                    return ListView.builder(
-                      controller: _scrollController,
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                      itemCount: messages.length,
-                      itemBuilder: (context, index) {
-                        final msg = messages[index];
-                        final isUser = msg.isUser;
-                        return Align(
-                          alignment: isUser
-                              ? Alignment.centerRight
-                              : Alignment.centerLeft,
-                          child: Container(
-                            constraints: const BoxConstraints(maxWidth: 460),
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 15,
-                              vertical: 12,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isUser
-                                  ? context.colors.primary
-                                  : context.glass.cardSurface,
-                              borderRadius: BorderRadius.only(
-                                topLeft: const Radius.circular(18),
-                                topRight: const Radius.circular(18),
-                                bottomLeft: Radius.circular(isUser ? 18 : 6),
-                                bottomRight: Radius.circular(isUser ? 6 : 18),
-                              ),
-                              border: isUser
-                                  ? null
-                                  : Border.all(color: context.glass.cardBorder),
-                            ),
-                            child: _FormattedMessageText(
-                              text: msg.content,
-                              color: isUser
-                                  ? Colors.white
-                                  : context.colors.onSurface,
-                            ),
-                          ),
+                            );
+                          },
                         );
                       },
-                    );
-                  },
+                    ),
+                    if (_showJumpToLatest)
+                      Positioned(
+                        right: 16,
+                        bottom: 10,
+                        child: FloatingActionButton.small(
+                          heroTag: 'ai_jump_latest',
+                          onPressed: _scrollToBottom,
+                          backgroundColor: context.glass.cardSurface,
+                          foregroundColor: context.colors.primary,
+                          child: const Icon(CupertinoIcons.chevron_down),
+                        ),
+                      ),
+                  ],
                 ),
               ),
+              // Keyboard-safe WhatsApp-style composer
               Padding(
-                padding: EdgeInsets.fromLTRB(16, 6, 16, bottomNavSpace),
+                padding: EdgeInsets.fromLTRB(14, 4, 14, bottomPadding),
                 child: GlassSurface(
-                  borderRadius: 24,
-                  padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+                  borderRadius: 26,
+                  padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
                   child: Row(
                     children: [
+                      IconButton(
+                        tooltip: 'Quick prompts',
+                        onPressed: () => _showQuickPromptSheet(context),
+                        icon: Icon(
+                          CupertinoIcons.sparkles,
+                          size: 19,
+                          color: context.glass.textSecondary,
+                        ),
+                      ),
                       Expanded(
                         child: TextField(
                           controller: _inputController,
                           minLines: 1,
-                          maxLines: 3,
+                          maxLines: 4,
                           textInputAction: TextInputAction.send,
                           onSubmitted: (_) => _sendMessage(),
                           decoration: const InputDecoration(
-                            hintText: 'Say hi, ask progress, or math...',
+                            hintText: 'Ask in English, हिंदी or math...',
                             border: InputBorder.none,
                             enabledBorder: InputBorder.none,
                             focusedBorder: InputBorder.none,
                             fillColor: Colors.transparent,
                             contentPadding: EdgeInsets.symmetric(
-                              horizontal: 6,
+                              horizontal: 4,
                               vertical: 10,
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 4),
                       IconButton.filled(
                         onPressed: _sending ? null : () => _sendMessage(),
                         style: IconButton.styleFrom(
@@ -634,6 +1046,46 @@ class _AiChatScreenState extends State<AiChatScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  void _showQuickPromptSheet(BuildContext context) {
+    const prompts = [
+      ('📊 My progress', 'My progress'),
+      ('🧮 Quadratic solver', 'quad 1 -5 6'),
+      ('📐 Unit convert', '36 km/h to m/s'),
+      ('🇮🇳 न्यूटन के नियम', 'न्यूटन के नियम बताओ'),
+      ('🚀 ISRO missions', 'Tell me about ISRO'),
+      ('⏱️ Study plan', 'Study plan'),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetCtx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 26),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Quick Offline Prompts', style: sheetCtx.textStyles.titleLarge),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: prompts
+                  .map(
+                    (p) => ActionChip(
+                      label: Text(p.$1),
+                      onPressed: () {
+                        Navigator.of(sheetCtx).pop();
+                        _sendMessage(p.$2);
+                      },
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
         ),
       ),
     );

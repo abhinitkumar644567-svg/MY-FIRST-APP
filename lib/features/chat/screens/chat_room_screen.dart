@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -7,11 +9,18 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../models/chat_models.dart';
+import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/firestore_service.dart';
 
-/// Unified WhatsApp-style chat room screen supporting both 1-to-1 Personal
-/// Chat and the shared AARTAV Community Group Chat.
+/// Polished WhatsApp-style chat room screen supporting both 1-to-1 Personal
+/// Chat and the shared AARTAV Community Group Chat:
+/// - Memoized Firestore stream (zero listener resets on `setState`)
+/// - Optimistic instant message rendering with clock / double-check / retry icons
+/// - Grouped consecutive message bubbles & day dividers
+/// - Auto-scroll when near bottom + floating "Jump to latest" pill
+/// - Quick emoji picker & Study Note sharing attachment button
+/// - Keyboard-safe composer bar
 class ChatRoomScreen extends StatefulWidget {
   const ChatRoomScreen.direct({
     super.key,
@@ -45,28 +54,73 @@ class ChatRoomScreen extends StatefulWidget {
 class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _messageController = TextEditingController();
   final _scrollController = ScrollController();
-  bool _sending = false;
+
+  late final Stream<List<ChatMessage>> _messagesStream;
+  final List<ChatMessage> _optimisticMessages = [];
+  bool _showJumpToLatest = false;
+  int _lastSeenCount = 0;
+
+  static const _quickEmojis = [
+    '👍', '❤️', '😂', '🙏', '🔥', '👏', '✨', '📚',
+    '🎯', '💡', '✅', '🚀', '😊', '🤔', '💯', '🎉',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    final firestore = context.read<FirestoreService>();
+    _messagesStream = widget.isGroup
+        ? firestore.streamGroupMessages()
+        : firestore.streamDirectMessages(widget.chatId);
+    _scrollController.addListener(_handleScroll);
+  }
+
+  void _handleScroll() {
+    if (!_scrollController.hasClients) return;
+    final dist =
+        _scrollController.position.maxScrollExtent - _scrollController.offset;
+    final shouldShow = dist > 180;
+    if (shouldShow != _showJumpToLatest && mounted) {
+      setState(() => _showJumpToLatest = shouldShow);
+    }
+  }
 
   @override
   void dispose() {
-    _messageController.dispose();
+    _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
+    _messageController.dispose();
     super.dispose();
   }
 
-  Future<void> _send() async {
+  Future<void> _send([String? overrideText]) async {
     if (!widget.me.hasValidPhone) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please add your phone number in Profile to send messages.'),
+          content:
+              Text('Please add your phone number in Profile to send messages.'),
         ),
       );
       return;
     }
-    final text = _messageController.text.trim();
-    if (text.isEmpty || _sending) return;
-    _messageController.clear();
-    setState(() => _sending = true);
+    final text = (overrideText ?? _messageController.text).trim();
+    if (text.isEmpty) return;
+    if (overrideText == null) _messageController.clear();
+
+    // Instant optimistic message rendering (clock icon while in-flight)
+    final tempId = 'local_${DateTime.now().microsecondsSinceEpoch}';
+    final optimistic = ChatMessage(
+      id: tempId,
+      senderId: widget.me.uid,
+      senderName:
+          widget.me.fullName.isEmpty ? 'Student' : widget.me.fullName,
+      senderGrade: widget.me.grade ?? 'Student',
+      text: text,
+      createdAt: DateTime.now(),
+      isPending: true,
+    );
+    setState(() => _optimisticMessages.add(optimistic));
+    _scrollToBottom();
 
     final firestore = context.read<FirestoreService>();
     final messenger = ScaffoldMessenger.of(context);
@@ -86,22 +140,45 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           text: text,
         );
       }
-      _scrollToBottom();
+      if (mounted) {
+        setState(() {
+          _optimisticMessages.removeWhere((m) => m.id == tempId);
+        });
+      }
     } catch (e) {
+      if (mounted) {
+        setState(() {
+          final idx = _optimisticMessages.indexWhere((m) => m.id == tempId);
+          if (idx != -1) {
+            _optimisticMessages[idx] = ChatMessage(
+              id: tempId,
+              senderId: optimistic.senderId,
+              senderName: optimistic.senderName,
+              senderGrade: optimistic.senderGrade,
+              text: optimistic.text,
+              createdAt: optimistic.createdAt,
+              isFailed: true,
+            );
+          }
+        });
+      }
       messenger.showSnackBar(
         SnackBar(content: Text('Message not sent: $e')),
       );
-    } finally {
-      if (mounted) setState(() => _sending = false);
     }
+  }
+
+  void _retryFailed(ChatMessage msg) {
+    setState(() => _optimisticMessages.removeWhere((m) => m.id == msg.id));
+    unawaited(_send(msg.text));
   }
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent + 120,
-          duration: const Duration(milliseconds: 240),
+          _scrollController.position.maxScrollExtent + 140,
+          duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
         );
       }
@@ -109,7 +186,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _confirmDelete(ChatMessage msg) async {
-    if (!msg.isMine(widget.me.uid)) return;
+    if (!msg.isMine(widget.me.uid) || msg.isPending) return;
+    if (msg.isFailed) {
+      setState(() => _optimisticMessages.removeWhere((m) => m.id == msg.id));
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dlgCtx) => AlertDialog(
@@ -142,6 +223,112 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  void _showEmojiSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetCtx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Quick Emoji', style: sheetCtx.textStyles.titleMedium),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: _quickEmojis.map((emoji) {
+                return InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () {
+                    final text = _messageController.text;
+                    _messageController.value = TextEditingValue(
+                      text: '$text$emoji',
+                      selection: TextSelection.collapsed(
+                        offset: text.length + emoji.length,
+                      ),
+                    );
+                    Navigator.of(sheetCtx).pop();
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: sheetCtx.glass.cardMuted,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showShareNoteSheet() async {
+    final firestore = context.read<FirestoreService>();
+    List<StudyNote> notes = const [];
+    try {
+      notes = await firestore
+          .streamNotes(widget.me.uid)
+          .first
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {}
+    if (!mounted) return;
+
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetCtx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Share Study Note', style: sheetCtx.textStyles.titleLarge),
+            const SizedBox(height: 6),
+            if (notes.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  'No saved notes yet. Create a note in the Study tab to share it cleanly in chat.',
+                  style: sheetCtx.textStyles.bodySmall,
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 280),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: notes.length,
+                  itemBuilder: (_, i) {
+                    final n = notes[i];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        CupertinoIcons.doc_text_fill,
+                        color: sheetCtx.colors.primary,
+                      ),
+                      title: Text(n.title, maxLines: 1),
+                      subtitle: Text(n.content, maxLines: 1),
+                      onTap: () {
+                        Navigator.of(sheetCtx).pop();
+                        final snippet = n.content.length > 500
+                            ? '${n.content.substring(0, 500)}…'
+                            : n.content;
+                        unawaited(_send('📝 ${n.title}\n$snippet'));
+                      },
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   String _dayLabel(DateTime date) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -162,18 +349,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final firestore = context.read<FirestoreService>();
-    final stream = widget.isGroup
-        ? firestore.streamGroupMessages()
-        : firestore.streamDirectMessages(widget.chatId);
-
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: AmbientBackdrop(
         child: SafeArea(
           child: Column(
             children: [
-              // Liquid glass top chat header
+              // Sticky Liquid Glass top bar
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
                 child: GlassSurface(
@@ -209,16 +391,36 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           ),
                         )
                       else
-                        CircleAvatar(
-                          radius: 20,
-                          backgroundColor: context.glass.accentSoft,
-                          child: Text(
-                            _initials(widget.peerName),
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: context.colors.primary,
+                        Stack(
+                          children: [
+                            CircleAvatar(
+                              radius: 20,
+                              backgroundColor: context.glass.accentSoft,
+                              child: Text(
+                                _initials(widget.peerName),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: context.colors.primary,
+                                ),
+                              ),
                             ),
-                          ),
+                            Positioned(
+                              right: 0,
+                              bottom: 0,
+                              child: Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: context.glass.success,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: context.glass.cardSurface,
+                                    width: 1.8,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       const SizedBox(width: 11),
                       Expanded(
@@ -252,207 +454,282 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 ),
               ),
               Expanded(
-                child: StreamBuilder<List<ChatMessage>>(
-                  stream: stream,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(
-                        child: CircularProgressIndicator(strokeWidth: 2.2),
-                      );
-                    }
-                    final messages = snapshot.data ?? const [];
-                    if (messages.isEmpty) {
-                      return Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(28),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                widget.isGroup
-                                    ? CupertinoIcons.person_3
-                                    : CupertinoIcons.chat_bubble_text,
-                                size: 42,
-                                color: context.glass.textTertiary,
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                widget.isGroup
-                                    ? 'Welcome to AARTAV Community'
-                                    : 'Say hello to ${widget.peerName}',
-                                style: context.textStyles.titleMedium,
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                widget.isGroup
-                                    ? 'Everyone on AARTAV can discuss doubts, notes, and exams here.'
-                                    : 'Messages are private to you and ${widget.peerName}.',
-                                style: context.textStyles.bodySmall,
-                                textAlign: TextAlign.center,
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
+                child: Stack(
+                  children: [
+                    StreamBuilder<List<ChatMessage>>(
+                      stream: _messagesStream,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState == ConnectionState.waiting &&
+                            _optimisticMessages.isEmpty) {
+                          return const Center(
+                            child: CircularProgressIndicator(strokeWidth: 2.2),
+                          );
+                        }
 
-                    return ListView.builder(
-                      controller: _scrollController,
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-                      itemCount: messages.length,
-                      itemBuilder: (context, index) {
-                        final msg = messages[index];
-                        final isMine = msg.isMine(widget.me.uid);
-                        final prev = index > 0 ? messages[index - 1] : null;
-                        final showDatePill = prev == null ||
-                            _dayLabel(prev.createdAt) !=
-                                _dayLabel(msg.createdAt);
-                        final showSender = widget.isGroup &&
-                            !isMine &&
-                            (prev == null || prev.senderId != msg.senderId);
+                        final serverMsgs = snapshot.data ?? const [];
+                        // Merge server messages + unconfirmed optimistic bubbles
+                        final pendingOnly = _optimisticMessages.where((opt) {
+                          return opt.isFailed ||
+                              !serverMsgs.any(
+                                (s) =>
+                                    s.senderId == opt.senderId &&
+                                    s.text == opt.text &&
+                                    s.createdAt
+                                            .difference(opt.createdAt)
+                                            .inSeconds
+                                            .abs() <
+                                        15,
+                              );
+                        }).toList();
+                        final messages = [...serverMsgs, ...pendingOnly];
 
-                        return Column(
-                          children: [
-                            if (showDatePill)
-                              Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 10),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 4,
+                        if (messages.length > _lastSeenCount) {
+                          final wasNearBottom = !_showJumpToLatest;
+                          _lastSeenCount = messages.length;
+                          if (wasNearBottom) _scrollToBottom();
+                        }
+
+                        if (messages.isEmpty) {
+                          return Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(28),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    widget.isGroup
+                                        ? CupertinoIcons.person_3
+                                        : CupertinoIcons.chat_bubble_text,
+                                    size: 42,
+                                    color: context.glass.textTertiary,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: context.glass.cardMuted,
-                                    borderRadius: BorderRadius.circular(12),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    widget.isGroup
+                                        ? 'Welcome to AARTAV Community'
+                                        : 'Say hello to ${widget.peerName}',
+                                    style: context.textStyles.titleMedium,
+                                    textAlign: TextAlign.center,
                                   ),
-                                  child: Text(
-                                    _dayLabel(msg.createdAt),
-                                    style: context.textStyles.labelSmall?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    widget.isGroup
+                                        ? 'Everyone on AARTAV can discuss doubts, notes, and exams here.'
+                                        : 'Messages are private to you and ${widget.peerName}.',
+                                    style: context.textStyles.bodySmall,
+                                    textAlign: TextAlign.center,
                                   ),
-                                ),
-                              ),
-                            Align(
-                              alignment: isMine
-                                  ? Alignment.centerRight
-                                  : Alignment.centerLeft,
-                              child: GestureDetector(
-                                onLongPress:
-                                    isMine ? () => _confirmDelete(msg) : null,
-                                child: Container(
-                                  constraints:
-                                      const BoxConstraints(maxWidth: 310),
-                                  margin: const EdgeInsets.only(bottom: 7),
-                                  padding: const EdgeInsets.fromLTRB(
-                                    13,
-                                    9,
-                                    11,
-                                    7,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isMine
-                                        ? context.colors.primary
-                                        : context.glass.cardSurface,
-                                    borderRadius: BorderRadius.only(
-                                      topLeft: const Radius.circular(18),
-                                      topRight: const Radius.circular(18),
-                                      bottomLeft:
-                                          Radius.circular(isMine ? 18 : 5),
-                                      bottomRight:
-                                          Radius.circular(isMine ? 5 : 18),
-                                    ),
-                                    border: isMine
-                                        ? null
-                                        : Border.all(
-                                            color: context.glass.cardBorder,
-                                          ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: context.glass.cardShadow,
-                                        blurRadius: 8,
-                                        offset: const Offset(0, 3),
-                                        spreadRadius: -2,
-                                      ),
-                                    ],
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      if (showSender)
-                                        Padding(
-                                          padding:
-                                              const EdgeInsets.only(bottom: 3),
-                                          child: Text(
-                                            msg.senderGrade.isNotEmpty
-                                                ? '${msg.senderName} · ${msg.senderGrade}'
-                                                : msg.senderName,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: context.colors.primary,
-                                            ),
-                                          ),
-                                        ),
-                                      Text(
-                                        msg.text,
-                                        style: context.textStyles.bodyMedium
-                                            ?.copyWith(
-                                          color: isMine
-                                              ? Colors.white
-                                              : context.colors.onSurface,
-                                          height: 1.38,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 3),
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            DateFormat('h:mm a')
-                                                .format(msg.createdAt),
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              color: isMine
-                                                  ? Colors.white
-                                                      .withValues(alpha: 0.78)
-                                                  : context.glass.textTertiary,
-                                            ),
-                                          ),
-                                          if (isMine) ...[
-                                            const SizedBox(width: 4),
-                                            Icon(
-                                              Icons.done_all_rounded,
-                                              size: 13,
-                                              color: Colors.white
-                                                  .withValues(alpha: 0.85),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                                ],
                               ),
                             ),
-                          ],
+                          );
+                        }
+
+                        return ListView.builder(
+                          controller: _scrollController,
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                          itemCount: messages.length,
+                          itemBuilder: (context, index) {
+                            final msg = messages[index];
+                            final isMine = msg.isMine(widget.me.uid);
+                            final prev = index > 0 ? messages[index - 1] : null;
+                            final sameSenderAsPrev =
+                                prev != null && prev.senderId == msg.senderId;
+                            final showDatePill = prev == null ||
+                                _dayLabel(prev.createdAt) !=
+                                    _dayLabel(msg.createdAt);
+                            final showSender = widget.isGroup &&
+                                !isMine &&
+                                (!sameSenderAsPrev || showDatePill);
+
+                            return Column(
+                              children: [
+                                if (showDatePill)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 10,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: context.glass.cardMuted,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        _dayLabel(msg.createdAt),
+                                        style: context.textStyles.labelSmall
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                Align(
+                                  alignment: isMine
+                                      ? Alignment.centerRight
+                                      : Alignment.centerLeft,
+                                  child: GestureDetector(
+                                    onTap: msg.isFailed
+                                        ? () => _retryFailed(msg)
+                                        : null,
+                                    onLongPress: isMine
+                                        ? () => _confirmDelete(msg)
+                                        : null,
+                                    child: Container(
+                                      constraints:
+                                          const BoxConstraints(maxWidth: 315),
+                                      margin: EdgeInsets.only(
+                                        bottom: sameSenderAsPrev ? 3 : 8,
+                                      ),
+                                      padding: const EdgeInsets.fromLTRB(
+                                        13,
+                                        8,
+                                        11,
+                                        6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: msg.isFailed
+                                            ? context.colors.error
+                                                .withValues(alpha: 0.9)
+                                            : isMine
+                                                ? context.colors.primary
+                                                : context.glass.cardSurface,
+                                        borderRadius: BorderRadius.only(
+                                          topLeft: Radius.circular(
+                                            !isMine && sameSenderAsPrev
+                                                ? 6
+                                                : 18,
+                                          ),
+                                          topRight: Radius.circular(
+                                            isMine && sameSenderAsPrev ? 6 : 18,
+                                          ),
+                                          bottomLeft: Radius.circular(
+                                            isMine ? 18 : 5,
+                                          ),
+                                          bottomRight: Radius.circular(
+                                            isMine ? 5 : 18,
+                                          ),
+                                        ),
+                                        border: isMine
+                                            ? null
+                                            : Border.all(
+                                                color: context.glass.cardBorder,
+                                              ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          if (showSender)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                bottom: 3,
+                                              ),
+                                              child: Text(
+                                                msg.senderGrade.isNotEmpty
+                                                    ? '${msg.senderName} · ${msg.senderGrade}'
+                                                    : msg.senderName,
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: context.colors.primary,
+                                                ),
+                                              ),
+                                            ),
+                                          Text(
+                                            msg.text,
+                                            style: context.textStyles.bodyMedium
+                                                ?.copyWith(
+                                              color: isMine
+                                                  ? Colors.white
+                                                  : context.colors.onSurface,
+                                              height: 1.36,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                msg.isFailed
+                                                    ? 'Tap to retry'
+                                                    : DateFormat('h:mm a')
+                                                        .format(msg.createdAt),
+                                                style: TextStyle(
+                                                  fontSize: 10.2,
+                                                  color: isMine
+                                                      ? Colors.white.withValues(
+                                                          alpha: 0.78,
+                                                        )
+                                                      : context
+                                                          .glass.textTertiary,
+                                                ),
+                                              ),
+                                              if (isMine) ...[
+                                                const SizedBox(width: 4),
+                                                Icon(
+                                                  msg.isFailed
+                                                      ? Icons.error_outline
+                                                      : msg.isPending
+                                                          ? Icons
+                                                              .schedule_rounded
+                                                          : Icons
+                                                              .done_all_rounded,
+                                                  size: 13,
+                                                  color: Colors.white.withValues(
+                                                    alpha: 0.88,
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         );
                       },
-                    );
-                  },
+                    ),
+                    if (_showJumpToLatest)
+                      Positioned(
+                        right: 16,
+                        bottom: 10,
+                        child: FloatingActionButton.small(
+                          heroTag: 'chat_jump_latest',
+                          onPressed: _scrollToBottom,
+                          backgroundColor: context.glass.cardSurface,
+                          foregroundColor: context.colors.primary,
+                          child: const Icon(CupertinoIcons.chevron_down),
+                        ),
+                      ),
+                  ],
                 ),
               ),
+              // Keyboard-safe WhatsApp-style composer with Emoji + Share Note
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+                padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
                 child: GlassSurface(
                   borderRadius: 26,
-                  padding: const EdgeInsets.fromLTRB(14, 5, 6, 5),
+                  padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
                   child: Row(
                     children: [
+                      IconButton(
+                        tooltip: 'Emoji',
+                        onPressed: _showEmojiSheet,
+                        icon: Icon(
+                          CupertinoIcons.smiley,
+                          size: 20,
+                          color: context.glass.textSecondary,
+                        ),
+                      ),
                       Expanded(
                         child: TextField(
                           controller: _messageController,
@@ -468,29 +745,28 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             focusedBorder: InputBorder.none,
                             fillColor: Colors.transparent,
                             contentPadding: EdgeInsets.symmetric(
-                              horizontal: 6,
+                              horizontal: 4,
                               vertical: 10,
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      IconButton(
+                        tooltip: 'Share study note',
+                        onPressed: _showShareNoteSheet,
+                        icon: Icon(
+                          CupertinoIcons.paperclip,
+                          size: 19,
+                          color: context.glass.textSecondary,
+                        ),
+                      ),
                       IconButton.filled(
-                        onPressed: _sending ? null : _send,
+                        onPressed: _send,
                         style: IconButton.styleFrom(
                           backgroundColor: context.colors.primary,
                           foregroundColor: Colors.white,
                         ),
-                        icon: _sending
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Icon(CupertinoIcons.arrow_up, size: 18),
+                        icon: const Icon(CupertinoIcons.arrow_up, size: 18),
                       ),
                     ],
                   ),

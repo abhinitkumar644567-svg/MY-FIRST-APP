@@ -17,6 +17,7 @@ abstract final class AppConstants {
   static const String activitySubcollection = 'activity';
   static const String testAttemptsSubcollection = 'testAttempts';
   static const String aiChatsSubcollection = 'aiChats';
+  static const String aiQuotaSubcollection = 'aiQuota';
   static const String testsCollection = 'tests';
   static const String announcementsCollection = 'announcements';
   static const String resourcesCollection = 'resources';
@@ -26,16 +27,27 @@ abstract final class AppConstants {
   static const String defaultRole = 'student';
   static const String defaultAccountStatus = 'active';
 
-  // Local preference keys
+  // Local preference keys (existing keys preserved for seamless upgrades)
   static const String themeModeKey = 'ntps_theme_mode';
   static const String rememberLoginKey = 'ntps_remember_login';
   static const String rememberedEmailKey = 'ntps_remembered_email';
   static const String notificationsSeenKey = 'ntps_notifications_seen_at';
   static const String geminiApiKeyPref = 'mebai_gemini_api_key';
   static const String geminiModelPref = 'mebai_gemini_model';
+  static const String cachedProfilePrefix = 'aartav_cached_profile_';
+  static const String localAiQuotaPrefix = 'aartav_ai_quota_';
   static const String defaultGeminiModel = 'gemini-4-hydrogen';
 
+  // Per-user daily limit on the SHARED app Gemini API (~100 students/day
+  // within free-tier budget). Users who enter their own BYOK key bypass this.
+  static const int defaultDailyAiQuota = 10;
+  static const int dailySharedAiLimit = int.fromEnvironment(
+    'AI_DAILY_LIMIT',
+    defaultValue: defaultDailyAiQuota,
+  );
+
   // Optional external AI endpoint / Gemini key passed via --dart-define
+  // (Never commit real keys to source control; prefer NTPS_AI_ENDPOINT proxy!)
   static const String aiEndpoint = String.fromEnvironment('NTPS_AI_ENDPOINT');
   static const String geminiApiKeyEnv = String.fromEnvironment('GEMINI_API_KEY');
 

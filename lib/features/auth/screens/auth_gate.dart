@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -11,17 +13,16 @@ import '../../../core/widgets/primary_button.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/firestore_service.dart';
+import '../../../services/local_prefs_service.dart';
 import '../../home/screens/main_shell_screen.dart';
 import '../services/auth_controller.dart';
 import 'login_screen.dart';
 
-/// Direct Firebase authentication gate:
-/// 1. Unauthenticated -> LoginScreen
-/// 2. Account suspended/disabled -> Restricted screen
-/// 3. Any authenticated active user (including brand-new Google users!) ->
-///    MainShellScreen immediately using their Google/Auth display name.
-///    (Profile completion is requested gently via a 2-time popup inside Home,
-///    and a phone number is required only before using Chat.)
+/// Instant, non-blocking Firebase authentication gate:
+/// - Seeds `StreamBuilder` with `authService.currentUser` for zero splash flash.
+/// - Hydrates last verified `UserProfile` from local cache immediately so Home
+///   and Chat unlock on frame 1 while Firestore syncs silently in the background.
+/// - Memoizes Firestore profile streams per UID to prevent listener resets.
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
@@ -30,15 +31,41 @@ class AuthGate extends StatefulWidget {
 }
 
 class _AuthGateState extends State<AuthGate> {
+  final _prefs = const LocalPrefsService();
   final Set<String> _syncedUids = {};
 
-  void _triggerBackgroundSync(AuthService authService, User user) {
-    if (_syncedUids.contains(user.uid)) return;
-    _syncedUids.add(user.uid);
-    authService.ensureProfileSynced(user).catchError((_) {
-      // Allow retry on next rebuild if transient offline error occurred
-      _syncedUids.remove(user.uid);
-    });
+  String? _activeUid;
+  Stream<UserProfile?>? _profileStream;
+  UserProfile? _cachedProfile;
+
+  void _ensureUidStreams(
+    AuthService authService,
+    FirestoreService firestore,
+    User user,
+  ) {
+    if (_activeUid != user.uid) {
+      _activeUid = user.uid;
+      _cachedProfile = null;
+      _profileStream = firestore.streamUserProfile(user.uid).map((profile) {
+        if (profile != null) {
+          unawaited(_prefs.saveCachedProfile(profile));
+        }
+        return profile;
+      });
+      // Kick off instant local cache hydration + silent token refresh
+      authService.warmUpTokenInBackground();
+      _prefs.getCachedProfile(user.uid).then((cached) {
+        if (!mounted || _activeUid != user.uid || cached == null) return;
+        setState(() => _cachedProfile = cached);
+      });
+    }
+
+    if (!_syncedUids.contains(user.uid)) {
+      _syncedUids.add(user.uid);
+      authService.ensureProfileSynced(user).catchError((_) {
+        _syncedUids.remove(user.uid);
+      });
+    }
   }
 
   UserProfile _fallbackProfileFromAuth(User user) {
@@ -69,33 +96,39 @@ class _AuthGateState extends State<AuthGate> {
 
     return StreamBuilder<User?>(
       stream: authService.authStateChanges,
+      initialData: authService.currentUser,
       builder: (context, authSnapshot) {
-        if (authSnapshot.connectionState == ConnectionState.waiting) {
+        // Only show splash if we truly have no cached user AND stream is still connecting.
+        if (authSnapshot.connectionState == ConnectionState.waiting &&
+            authSnapshot.data == null) {
           return const _SplashLoadingView();
         }
 
         final user = authSnapshot.data;
         if (user == null) {
           _syncedUids.clear();
+          _activeUid = null;
+          _profileStream = null;
+          _cachedProfile = null;
           return const AnimatedSwitcher(
-            duration: Duration(milliseconds: 300),
+            duration: Duration(milliseconds: 260),
             child: LoginScreen(key: ValueKey('login')),
           );
         }
 
-        _triggerBackgroundSync(authService, user);
+        _ensureUidStreams(authService, firestore, user);
 
         return StreamBuilder<UserProfile?>(
-          stream: firestore.streamUserProfile(user.uid),
+          stream: _profileStream,
+          initialData: _cachedProfile,
           builder: (context, profileSnapshot) {
             final fallback = _fallbackProfileFromAuth(user);
-            final profile = profileSnapshot.data ?? fallback;
+            final profile = profileSnapshot.data ?? _cachedProfile ?? fallback;
 
             if (!profile.isActive) {
               return _SuspendedAccountView(email: user.email ?? '');
             }
 
-            // Ensure Google display name shows even if Firestore name is empty
             final effectiveProfile = profile.fullName.trim().isEmpty
                 ? profile.copyWith(fullName: fallback.fullName)
                 : profile;

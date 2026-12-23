@@ -30,6 +30,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
 
+  Stream<GroupChatSummary?>? _groupStream;
+  Stream<List<DirectChatRoom>>? _directChatsStream;
+  Stream<List<DirectoryUser>>? _directoryStream;
+
+  void _ensureStreams(FirestoreService firestore) {
+    _groupStream ??= firestore.streamGroupSummary();
+    _directChatsStream ??= firestore.streamDirectChats(widget.profile.uid);
+    _directoryStream ??= firestore.streamUserDirectory();
+  }
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -397,15 +407,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   Widget _buildChatsList(FirestoreService firestore, double bottomClearance) {
+    _ensureStreams(firestore);
     return StreamBuilder<GroupChatSummary?>(
-      stream: firestore.streamGroupSummary(),
+      stream: _groupStream,
       builder: (context, groupSnap) {
         final group = groupSnap.data;
         final matchesGroup = _searchQuery.isEmpty ||
             'aartav community group'.contains(_searchQuery);
 
         return StreamBuilder<List<DirectChatRoom>>(
-          stream: firestore.streamDirectChats(widget.profile.uid),
+          stream: _directChatsStream,
           builder: (context, directSnap) {
             final rooms = (directSnap.data ?? const []).where((r) {
               if (_searchQuery.isEmpty) return true;
@@ -417,7 +428,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
             }).toList();
 
             return StreamBuilder<List<DirectoryUser>>(
-              stream: firestore.streamUserDirectory(),
+              stream: _directoryStream,
               builder: (context, dirSnap) {
                 final peers = (dirSnap.data ?? const [])
                     .where((u) => u.uid != widget.profile.uid)
@@ -639,8 +650,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
     FirestoreService firestore,
     double bottomClearance,
   ) {
+    _ensureStreams(firestore);
     return StreamBuilder<List<DirectoryUser>>(
-      stream: firestore.streamUserDirectory(),
+      stream: _directoryStream,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(

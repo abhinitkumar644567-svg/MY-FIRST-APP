@@ -122,6 +122,14 @@ rules_version = '2';
 //   - subjectId: string | null (optional, 1..100 chars when non-null)
 //   - createdAt: timestamp (required, must equal request.time)
 //
+// Subcollection: users/{uid}/aiQuota/{dateKey}
+// Document ID: UTC date string YYYY-MM-DD (regex ^[0-9]{4}-[0-9]{2}-[0-9]{2}$)
+// Fields:
+//   - dateKey: string (required, immutable, must equal path {dateKey} and match ^[0-9]{4}-[0-9]{2}-[0-9]{2}$)
+//   - count: int (required, starts at 1 on create, increments by exactly +1 on update up to limit)
+//   - limit: int (required, immutable, 1 <= value <= 15; app default is 10)
+//   - updatedAt: timestamp (required, must equal request.time)
+//
 // Collection: tests/{testId}
 // Read: authenticated users | Write: verified admin custom claim only
 // Fields:
@@ -497,6 +505,22 @@ service cloud.firestore {
              data.createdAt == request.time;
     }
 
+    function isValidAiQuota(data, dateKey) {
+      let fields = ['dateKey', 'count', 'limit', 'updatedAt'];
+      return hasRequiredFields(data, fields) &&
+             hasOnlyAllowedFields(data, fields) &&
+             dateKey.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") &&
+             data.dateKey is string &&
+             data.dateKey == dateKey &&
+             data.dateKey.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") &&
+             data.count is int &&
+             isValidIntRange(data.limit, 1, 15) &&
+             data.count >= 1 &&
+             data.count <= data.limit &&
+             data.updatedAt is timestamp &&
+             data.updatedAt == request.time;
+    }
+
     function isValidTest(data) {
       let required = [
         'title',
@@ -708,6 +732,20 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isOwner(uid);
       }
+
+      // Per-user daily Gemini AI quota tracker (no delete to prevent limit resets).
+      match /aiQuota/{dateKey} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow create: if isOwner(uid) &&
+                         isValidAiQuota(request.resource.data, dateKey) &&
+                         request.resource.data.count == 1;
+        allow update: if isOwner(uid) &&
+                         isValidAiQuota(request.resource.data, dateKey) &&
+                         areImmutableFieldsUnchanged(['dateKey', 'limit']) &&
+                         request.resource.data.count == resource.data.count + 1 &&
+                         request.resource.data.count <= resource.data.limit;
+        allow delete: if false;
+      }
     }
 
     // ===============================================================
@@ -781,7 +819,7 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // Global Mebai Group Chat
+    // Global AARTAV Group Chat
     // ===============================================================
 
     match /groupChats/{roomId} {

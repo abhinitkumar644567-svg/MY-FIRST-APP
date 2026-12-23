@@ -30,13 +30,29 @@ class NtpsStudyHubApp extends StatefulWidget {
 
 class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
   late bool _firebaseReady = widget.firebaseReady;
+
+  // Memoize services so rebuilds never allocate duplicate instances or reset listeners.
+  FirestoreService? _firestoreService;
+  AuthService? _authService;
   LocalPreviewFirestoreService? _previewFirestore;
   LocalPreviewAuthService? _previewAuth;
+
+  @override
+  void dispose() {
+    _previewFirestore?.dispose();
+    super.dispose();
+  }
 
   Future<void> _retryFirebaseInit() async {
     final ok = await FirebaseService.initialize();
     if (mounted) {
-      setState(() => _firebaseReady = ok);
+      setState(() {
+        _firebaseReady = ok;
+        if (ok) {
+          _firestoreService ??= FirestoreService();
+          _authService ??= AuthService(firestoreService: _firestoreService);
+        }
+      });
     }
   }
 
@@ -112,8 +128,9 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
       );
     }
 
-    final firestoreService = FirestoreService();
-    final authService = AuthService(firestoreService: firestoreService);
+    final firestoreService = _firestoreService ??= FirestoreService();
+    final authService =
+        _authService ??= AuthService(firestoreService: firestoreService);
 
     return MultiProvider(
       providers: [

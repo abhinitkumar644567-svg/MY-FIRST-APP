@@ -9,6 +9,7 @@ import 'package:ntps_study_hub/features/home/screens/home_screen.dart';
 import 'package:ntps_study_hub/features/home/widgets/empty_hub_animation.dart';
 import 'package:ntps_study_hub/features/home/widgets/learning_sections.dart';
 import 'package:ntps_study_hub/features/home/widgets/welcome_banner.dart';
+import 'package:ntps_study_hub/models/ai_quota.dart';
 import 'package:ntps_study_hub/models/study_models.dart';
 import 'package:ntps_study_hub/models/user_profile.dart';
 import 'package:ntps_study_hub/services/firestore_service.dart';
@@ -94,6 +95,7 @@ void main() {
           updatedAt: DateTime(2026, 12, 22),
         ),
       ],
+      attempts: const [],
       selectedSubjectName: 'Physics',
     );
 
@@ -283,5 +285,84 @@ void main() {
     expect(find.text('Biology'), findsOneWidget);
     expect(find.text('Hindi'), findsOneWidget);
     expect(find.text('English'), findsOneWidget);
+  });
+
+  test('OfflineAiEngine supports quadratic, factorial, SI, speed units & follow-ups', () {
+    const engine = OfflineAiEngine();
+    final ctx = AssistantStudentContext(
+      profile: sampleProfile,
+      progressMap: const {},
+      notes: const [],
+      attempts: const [],
+      selectedSubjectName: 'Physics',
+      recentHistory: [
+        AiChatMessage(
+          id: 'm1',
+          role: 'assistant',
+          content: "Newton's Three Laws of Motion: F = ma.",
+          createdAt: DateTime(2026, 12, 23),
+        ),
+      ],
+    );
+
+    final quad = engine.respond(prompt: 'quad 1 -5 6', ctx: ctx);
+    expect(quad.handledLocally, isTrue);
+    expect(quad.confidence, equals(1.0));
+    expect(quad.reply, contains('3'));
+    expect(quad.reply, contains('2'));
+
+    expect(engine.respond(prompt: '5!', ctx: ctx).reply, contains('120'));
+    expect(engine.respond(prompt: 'si 1000 5 2', ctx: ctx).reply, contains('100'));
+    expect(engine.respond(prompt: '36 km/h to m/s', ctx: ctx).reply, contains('10'));
+
+    final ex = engine.respond(prompt: 'example', ctx: ctx);
+    expect(ex.handledLocally, isTrue);
+    expect(ex.reply, contains('6 N'));
+
+    final deep = engine.respond(
+      prompt: 'Write a detailed python code comparing merge sort and quick sort with proof',
+      ctx: ctx,
+    );
+    expect(deep.handledLocally, isFalse);
+    expect(deep.confidence, lessThan(0.72));
+  });
+
+  test('LocalPrefsService caches UserProfile and isolates BYOK key', () async {
+    SharedPreferences.setMockInitialValues({});
+    const prefs = LocalPrefsService();
+
+    await prefs.saveCachedProfile(sampleProfile);
+    final loaded = await prefs.getCachedProfile('u1');
+    expect(loaded, isNotNull);
+    expect(loaded!.fullName, 'Aarav Sharma');
+    expect(loaded.phone, '+919876543210');
+
+    expect(await prefs.hasUserByokKey(), isFalse);
+    await prefs.saveGeminiApiKey('AIza_user_test_key');
+    expect(await prefs.hasUserByokKey(), isTrue);
+    expect(await prefs.getUserByokApiKey(), 'AIza_user_test_key');
+
+    await prefs.clearCachedProfile('u1');
+    expect(await prefs.getCachedProfile('u1'), isNull);
+  });
+
+  test('AiQuotaStatus calculates remaining limits and BYOK bypass cleanly', () {
+    final fresh = AiQuotaStatus(dateKey: '2026-12-23', used: 3, limit: 10);
+    expect(fresh.remaining, 7);
+    expect(fresh.isExhausted, isFalse);
+
+    final maxed = AiQuotaStatus(dateKey: '2026-12-23', used: 10, limit: 10);
+    expect(maxed.remaining, 0);
+    expect(maxed.isExhausted, isTrue);
+
+    final byok = AiQuotaStatus(
+      dateKey: '2026-12-23',
+      used: 10,
+      limit: 10,
+      isByok: true,
+    );
+    expect(byok.isExhausted, isFalse);
+    expect(byok.remaining, 10);
+    expect(AiQuotaStatus.todayUtcKey(DateTime.utc(2026, 12, 23)), '2026-12-23');
   });
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../core/constants/app_constants.dart';
+import '../models/ai_quota.dart';
 import '../models/chat_models.dart';
 import '../models/study_models.dart';
 import '../models/user_profile.dart';
@@ -37,6 +38,7 @@ class LocalPreviewFirestoreService implements FirestoreService {
   final List<TestAttempt> _attempts = [];
   final List<ActivityItem> _activity = [];
   final List<AiChatMessage> _aiMessages = [];
+  final Map<String, int> _aiQuotaUsed = {};
   final List<DirectoryUser> _directory = [];
   final Map<String, DirectChatRoom> _directRooms = {};
   final Map<String, List<ChatMessage>> _directMessages = {};
@@ -51,6 +53,7 @@ class LocalPreviewFirestoreService implements FirestoreService {
   final _attemptsCtrl = StreamController<List<TestAttempt>>.broadcast();
   final _activityCtrl = StreamController<List<ActivityItem>>.broadcast();
   final _aiCtrl = StreamController<List<AiChatMessage>>.broadcast();
+  final _aiQuotaCtrl = StreamController<AiQuotaStatus>.broadcast();
   final _dirCtrl = StreamController<List<DirectoryUser>>.broadcast();
   final _roomsCtrl = StreamController<List<DirectChatRoom>>.broadcast();
   final _directMsgCtrl = StreamController<String>.broadcast();
@@ -455,6 +458,52 @@ class LocalPreviewFirestoreService implements FirestoreService {
     _aiMessages.clear();
     _aiCtrl.add(const []);
   }
+
+  @override
+  Stream<AiQuotaStatus> streamAiQuota(
+    String uid, {
+    int limit = AppConstants.dailySharedAiLimit,
+  }) async* {
+    final key = '${uid}_${AiQuotaStatus.todayUtcKey()}';
+    yield AiQuotaStatus(
+      dateKey: AiQuotaStatus.todayUtcKey(),
+      used: _aiQuotaUsed[key] ?? 0,
+      limit: limit,
+    );
+    yield* _aiQuotaCtrl.stream;
+  }
+
+  @override
+  Future<AiQuotaStatus?> tryConsumeAiQuota(
+    String uid, {
+    int limit = AppConstants.dailySharedAiLimit,
+  }) async {
+    final dateKey = AiQuotaStatus.todayUtcKey();
+    final key = '${uid}_$dateKey';
+    final current = _aiQuotaUsed[key] ?? 0;
+    if (current >= limit) return null;
+    final next = current + 1;
+    _aiQuotaUsed[key] = next;
+    final status = AiQuotaStatus(dateKey: dateKey, used: next, limit: limit);
+    _aiQuotaCtrl.add(status);
+    return status;
+  }
+
+  /// Closes all broadcast stream controllers to avoid memory leaks.
+  void dispose() {
+    _profileCtrl.close();
+    _progressCtrl.close();
+    _notesCtrl.close();
+    _attemptsCtrl.close();
+    _activityCtrl.close();
+    _aiCtrl.close();
+    _aiQuotaCtrl.close();
+    _dirCtrl.close();
+    _roomsCtrl.close();
+    _directMsgCtrl.close();
+    _groupMsgCtrl.close();
+    _groupSummaryCtrl.close();
+  }
 }
 
 /// No-op AuthService used only when `DEFER_AUTH=true`.
@@ -468,7 +517,10 @@ class LocalPreviewAuthService implements AuthService {
   User? get currentUser => null;
 
   @override
-  Future<String?> getIdToken() async => null;
+  Future<String?> getIdToken({bool forceRefresh = false}) async => null;
+
+  @override
+  void warmUpTokenInBackground() {}
 
   @override
   Future<UserCredential> registerWithEmail({

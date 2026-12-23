@@ -180,6 +180,50 @@ class UserProfile {
     );
   }
 
+  /// Lightweight JSON map for local cold-start cache (never stores passwords).
+  Map<String, dynamic> toCacheJson() {
+    return {
+      'uid': uid,
+      'fullName': fullName,
+      'email': email,
+      'phone': phone,
+      'profileImage': profileImage,
+      'createdAt': createdAt.toIso8601String(),
+      'lastLogin': lastLogin.toIso8601String(),
+      'role': role,
+      'accountStatus': accountStatus,
+      'grade': grade,
+      'board': board,
+      'section': section,
+      'school': school,
+      'city': city,
+      'goal': goal,
+      'profileCompleted': profileCompleted,
+    };
+  }
+
+  factory UserProfile.fromCacheJson(Map<String, dynamic> data) {
+    return UserProfile(
+      uid: (data['uid'] as String?) ?? '',
+      fullName: (data['fullName'] as String?) ?? '',
+      email: (data['email'] as String?) ?? '',
+      phone: data['phone'] as String?,
+      profileImage: data['profileImage'] as String?,
+      createdAt: _parseDate(data['createdAt']),
+      lastLogin: _parseDate(data['lastLogin']),
+      role: (data['role'] as String?) ?? AppConstants.defaultRole,
+      accountStatus: (data['accountStatus'] as String?) ??
+          AppConstants.defaultAccountStatus,
+      grade: data['grade'] as String?,
+      board: data['board'] as String?,
+      section: data['section'] as String?,
+      school: data['school'] as String?,
+      city: data['city'] as String?,
+      goal: data['goal'] as String?,
+      profileCompleted: (data['profileCompleted'] as bool?) ?? false,
+    );
+  }
+
   static DateTime _parseDate(Object? value) {
     if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
@@ -229,7 +273,7 @@ class DirectoryUser {
       if (section.trim().isNotEmpty && section.trim() != 'General')
         section.trim(),
     ];
-    return items.isEmpty ? 'Mebai Student' : items.join(' · ');
+    return items.isEmpty ? 'AARTAV Student' : items.join(' · ');
   }
 
   bool get isRecentlyActive =>

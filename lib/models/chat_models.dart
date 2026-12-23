@@ -18,6 +18,8 @@ class ChatMessage {
     this.senderGrade = '',
     required this.text,
     required this.createdAt,
+    this.isPending = false,
+    this.isFailed = false,
   });
 
   final String id;
@@ -26,6 +28,8 @@ class ChatMessage {
   final String senderGrade;
   final String text;
   final DateTime createdAt;
+  final bool isPending;
+  final bool isFailed;
 
   bool isMine(String currentUid) => senderId == currentUid;
 
@@ -40,6 +44,7 @@ class ChatMessage {
       senderGrade: (data['senderGrade'] as String?) ?? '',
       text: (data['text'] as String?) ?? '',
       createdAt: _parseChatDate(data['createdAt']),
+      isPending: doc.metadata.hasPendingWrites,
     );
   }
 }
@@ -109,7 +114,7 @@ class DirectChatRoom {
   }
 }
 
-/// Summary metadata for the shared Mebai Group Chat (`groupChats/main`).
+/// Summary metadata for the shared AARTAV Group Chat (`groupChats/main`).
 class GroupChatSummary {
   const GroupChatSummary({
     required this.roomId,
@@ -131,7 +136,7 @@ class GroupChatSummary {
     final data = doc.data() ?? const <String, dynamic>{};
     return GroupChatSummary(
       roomId: doc.id,
-      title: (data['title'] as String?) ?? 'Mebai Community',
+      title: (data['title'] as String?) ?? 'AARTAV Community',
       lastMessage: (data['lastMessage'] as String?) ?? '',
       lastSenderName: (data['lastSenderName'] as String?) ?? '',
       lastMessageAt: _parseChatDate(data['lastMessageAt']),

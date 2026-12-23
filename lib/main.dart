@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,12 +8,24 @@ import 'app.dart';
 import 'core/constants/app_constants.dart';
 import 'core/theme/theme_provider.dart';
 import 'services/firebase_service.dart';
+import 'services/local_prefs_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Enable edge-to-edge rendering for floating glass navigation bar.
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  // Global error boundaries so uncaught framework/async errors log cleanly
+  // instead of crashing the release UI silently.
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    debugPrint('FlutterError: ${details.exceptionAsString()}');
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('Unhandled async error: $error\n$stack');
+    return true;
+  };
+
+  // Edge-to-edge rendering for floating Liquid Glass navigation bar.
+  unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -19,9 +34,16 @@ Future<void> main() async {
     ),
   );
 
-  final themeProvider = await ThemeProvider.load();
-  final firebaseReady =
-      AppConstants.deferAuth ? false : await FirebaseService.initialize();
+  // Parallel cold-start initialization eliminates sequential startup waterfall.
+  final results = await Future.wait<Object>([
+    LocalPrefsService.warmUp().then((_) => ThemeProvider.load()),
+    AppConstants.deferAuth
+        ? Future<bool>.value(false)
+        : FirebaseService.initialize(),
+  ]);
+
+  final themeProvider = results[0] as ThemeProvider;
+  final firebaseReady = results[1] as bool;
 
   runApp(
     NtpsStudyHubApp(

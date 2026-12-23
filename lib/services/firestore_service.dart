@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../core/constants/app_constants.dart';
+import '../models/ai_quota.dart';
 import '../models/chat_models.dart';
 import '../models/study_models.dart';
 import '../models/user_profile.dart';
@@ -48,15 +49,23 @@ class FirestoreService {
     await batch.commit();
   }
 
-  /// Updates `lastLogin` on private profile and `lastSeen` on directory.
+  /// Safely updates `lastLogin` and `lastSeen` without crashing if docs do not exist yet.
   Future<void> touchLastLogin(String uid) async {
+    final snaps = await Future.wait([
+      _userDoc(uid).get(),
+      _dirDoc(uid).get(),
+    ]);
     final batch = _db.batch();
-    batch.update(_userDoc(uid), {'lastLogin': FieldValue.serverTimestamp()});
-    final existingDir = await _dirDoc(uid).get();
-    if (existingDir.exists) {
-      batch.update(_dirDoc(uid), {'lastSeen': FieldValue.serverTimestamp()});
+    var hasWrites = false;
+    if (snaps[0].exists) {
+      batch.update(_userDoc(uid), {'lastLogin': FieldValue.serverTimestamp()});
+      hasWrites = true;
     }
-    await batch.commit();
+    if (snaps[1].exists) {
+      batch.update(_dirDoc(uid), {'lastSeen': FieldValue.serverTimestamp()});
+      hasWrites = true;
+    }
+    if (hasWrites) await batch.commit();
   }
 
   /// Ensures a user's public chat-safe directory document exists without
@@ -569,5 +578,63 @@ class FirestoreService {
       batch.delete(doc.reference);
     }
     await batch.commit();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Per-User Daily Shared Gemini AI Quota (`users/{uid}/aiQuota/{YYYY-MM-DD}`)
+  // ---------------------------------------------------------------------------
+
+  DocumentReference<Map<String, dynamic>> _aiQuotaDoc(
+    String uid,
+    String dateKey,
+  ) =>
+      _userDoc(uid).collection(AppConstants.aiQuotaSubcollection).doc(dateKey);
+
+  Stream<AiQuotaStatus> streamAiQuota(
+    String uid, {
+    int limit = AppConstants.dailySharedAiLimit,
+  }) {
+    final dateKey = AiQuotaStatus.todayUtcKey();
+    return _aiQuotaDoc(uid, dateKey).snapshots().map(
+          (doc) => AiQuotaStatus.fromFirestore(doc, defaultLimit: limit),
+        );
+  }
+
+  /// Atomically checks and increments today's UTC quota inside a Firestore
+  /// transaction. Returns `null` if the user has already reached [limit].
+  Future<AiQuotaStatus?> tryConsumeAiQuota(
+    String uid, {
+    int limit = AppConstants.dailySharedAiLimit,
+  }) async {
+    final safeLimit = limit.clamp(1, 15);
+    final dateKey = AiQuotaStatus.todayUtcKey();
+    final ref = _aiQuotaDoc(uid, dateKey);
+
+    return _db.runTransaction<AiQuotaStatus?>((tx) async {
+      final snap = await tx.get(ref);
+      if (!snap.exists) {
+        tx.set(ref, {
+          'dateKey': dateKey,
+          'count': 1,
+          'limit': safeLimit,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        return AiQuotaStatus(dateKey: dateKey, used: 1, limit: safeLimit);
+      }
+
+      final data = snap.data() ?? const <String, dynamic>{};
+      final current = (data['count'] as num?)?.toInt() ?? 0;
+      final docLimit = (data['limit'] as num?)?.toInt() ?? safeLimit;
+      if (current >= docLimit) {
+        return null;
+      }
+
+      final next = current + 1;
+      tx.update(ref, {
+        'count': next,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return AiQuotaStatus(dateKey: dateKey, used: next, limit: docLimit);
+    });
   }
 }
