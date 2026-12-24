@@ -510,4 +510,26 @@ void main() {
     expect(find.text('v1.2.0 (build 105)'), findsOneWidget);
     expect(find.text('Downloading 17.0 / 34.0 MB...'), findsOneWidget);
   });
+
+  test('LocalPrefsService tracks Email Link pending state and hourly send cap',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    const prefs = LocalPrefsService();
+
+    expect(await prefs.getEmailLinkSendsLastHour(), 0);
+    await prefs.savePendingEmailLink(email: 'student@gmail.com');
+    await prefs.savePendingEmailLink(email: 'student@gmail.com');
+
+    final pending = await prefs.getPendingEmailLink();
+    expect(pending.email, 'student@gmail.com');
+    expect(pending.sentAt, isNotNull);
+    expect(await prefs.getEmailLinkSendsLastHour(), 2);
+
+    await prefs.clearPendingEmailLink();
+    final cleared = await prefs.getPendingEmailLink();
+    expect(cleared.email, isEmpty);
+    expect(cleared.sentAt, isNull);
+    // Hourly send history remains intact even after clearing the pending link
+    expect(await prefs.getEmailLinkSendsLastHour(), 2);
+  });
 }

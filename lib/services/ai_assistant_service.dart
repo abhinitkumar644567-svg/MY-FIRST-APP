@@ -68,6 +68,10 @@ class AiAssistantService {
 
   // Bounded LRU cache keyed by normalized (subject, prompt)
   static const int _maxCacheEntries = 40;
+  // Shared-mode input/output caps to conserve the ~100 students/day free quota.
+  // BYOK users bypass these restrictions completely.
+  static const int _sharedMaxPromptChars = 500;
+  static const int _sharedMaxOutputTokens = 450;
   final Map<String, _CachedAiEntry> _responseCache = <String, _CachedAiEntry>{};
 
   bool get isEndpointConfigured => AppConstants.aiEndpoint.trim().isNotEmpty;
@@ -104,23 +108,42 @@ class AiAssistantService {
     }
   }
 
-  /// Builds a concise rolling conversation summary (last 4 turns, <= 900 chars)
-  /// so Gemini understands follow-ups while keeping token usage & latency low.
-  String _buildCompactContext(AssistantStudentContext ctx) {
+  /// Builds a concise rolling conversation summary so Gemini understands
+  /// follow-ups while keeping token usage & latency low.
+  /// Shared (non-BYOK) mode caps history more tightly (last 2 turns, <= 500 chars).
+  String _buildCompactContext(
+    AssistantStudentContext ctx, {
+    required bool isSharedMode,
+  }) {
     if (ctx.recentHistory.isEmpty) return '';
-    final tail = ctx.recentHistory.length > 4
-        ? ctx.recentHistory.sublist(ctx.recentHistory.length - 4)
+    final maxTurns = isSharedMode ? 2 : 4;
+    final maxTurnChars = isSharedMode ? 140 : 180;
+    final maxTotalChars = isSharedMode ? 500 : 900;
+
+    final tail = ctx.recentHistory.length > maxTurns
+        ? ctx.recentHistory.sublist(ctx.recentHistory.length - maxTurns)
         : ctx.recentHistory;
     final buf = StringBuffer();
     for (final m in tail) {
       final role = m.isUser ? 'Student' : 'AARTAV';
       final snippet = m.content.replaceAll(RegExp(r'\s+'), ' ').trim();
-      final clipped =
-          snippet.length > 180 ? '${snippet.substring(0, 180)}…' : snippet;
+      final clipped = snippet.length > maxTurnChars
+          ? '${snippet.substring(0, maxTurnChars)}…'
+          : snippet;
       buf.writeln('$role: $clipped');
     }
     final out = buf.toString().trim();
-    return out.length > 900 ? out.substring(out.length - 900) : out;
+    return out.length > maxTotalChars
+        ? out.substring(out.length - maxTotalChars)
+        : out;
+  }
+
+  String _capPromptForMode(String prompt, {required bool isSharedMode}) {
+    final trimmed = prompt.trim();
+    if (!isSharedMode || trimmed.length <= _sharedMaxPromptChars) {
+      return trimmed;
+    }
+    return trimmed.substring(0, _sharedMaxPromptChars);
   }
 
   /// Streams incremental replies to the UI without jitter or blocking waits.
@@ -230,12 +253,14 @@ class AiAssistantService {
     }
 
     // 5. Optional custom HTTPS proxy endpoint (preferred for zero client key exposure)
-    if (!usingByok && isEndpointConfigured) {
+    final isSharedMode = !usingByok;
+    if (isSharedMode && isEndpointConfigured) {
       try {
         final reply = await _callProxyEndpoint(
-          prompt: prompt,
+          prompt: _capPromptForMode(prompt, isSharedMode: true),
           studentContext: studentContext,
           idToken: idToken,
+          isSharedMode: true,
         );
         if (reply != null && reply.isNotEmpty) {
           _putCache(key, reply);
@@ -266,14 +291,16 @@ class AiAssistantService {
 
     final model = await _prefsService.getGeminiModel();
     final sourceTag = usingByok ? 'byok' : 'gemini';
+    final effectivePrompt = _capPromptForMode(prompt, isSharedMode: isSharedMode);
     final buffer = StringBuffer();
 
     try {
       await for (final chunk in _streamGeminiWithRetry(
         apiKey: apiKey,
         model: model,
-        prompt: prompt,
+        prompt: effectivePrompt,
         studentContext: studentContext,
+        isSharedMode: isSharedMode,
       )) {
         buffer.write(chunk);
         yield AiStreamEvent(
@@ -324,6 +351,7 @@ class AiAssistantService {
   Future<String?> _callProxyEndpoint({
     required String prompt,
     required AssistantStudentContext studentContext,
+    required bool isSharedMode,
     String? idToken,
   }) async {
     final uri = Uri.parse(AppConstants.aiEndpoint.trim());
@@ -338,7 +366,11 @@ class AiAssistantService {
           body: jsonEncode({
             'prompt': prompt,
             'subject': studentContext.selectedSubjectName,
-            'context': _buildCompactContext(studentContext),
+            'context': _buildCompactContext(
+              studentContext,
+              isSharedMode: isSharedMode,
+            ),
+            if (isSharedMode) 'maxOutputTokens': _sharedMaxOutputTokens,
           }),
         )
         .timeout(const Duration(seconds: 25));
@@ -358,6 +390,7 @@ class AiAssistantService {
     required String model,
     required String prompt,
     required AssistantStudentContext studentContext,
+    required bool isSharedMode,
   }) async* {
     const maxAttempts = 3;
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -368,6 +401,7 @@ class AiAssistantService {
           model: model,
           prompt: prompt,
           studentContext: studentContext,
+          isSharedMode: isSharedMode,
         )) {
           emittedAny = true;
           yield delta;
@@ -400,11 +434,15 @@ class AiAssistantService {
     required String model,
     required String prompt,
     required AssistantStudentContext studentContext,
+    required bool isSharedMode,
   }) async* {
     final uri = Uri.parse(
       'https://generativelanguage.googleapis.com/v1/interactions',
     );
-    final compactContext = _buildCompactContext(studentContext);
+    final compactContext = _buildCompactContext(
+      studentContext,
+      isSharedMode: isSharedMode,
+    );
     final systemInstruction =
         'You are AARTAV AI, a sharp, encouraging study companion inside the AARTAV educational app. '
         'Reply concisely and clearly in the user\'s language (English, Hindi, or Hinglish) using short paragraphs, bullets, and formulas. '
@@ -422,6 +460,10 @@ class AiAssistantService {
         'model': model,
         'system_instruction': systemInstruction,
         'input': prompt,
+        if (isSharedMode)
+          'generation_config': {
+            'max_output_tokens': _sharedMaxOutputTokens,
+          },
         'stream': true,
         'store': false,
       });

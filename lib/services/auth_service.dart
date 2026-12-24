@@ -258,6 +258,129 @@ class AuthService {
     }
   }
 
+  /// Sends a passwordless Firebase Email Sign-In Link (server-verified OTP link
+  /// — zero hardcoded SMTP/API keys and never verified solely on the client).
+  Future<void> sendSignInEmailLink(String email) async {
+    final cleanEmail = email.trim();
+    final recentSends = await _prefs.getEmailLinkSendsLastHour();
+    if (recentSends >= 5) {
+      throw const AuthFailure(
+        'Too many sign-in links requested. Please wait up to an hour and try again.',
+        code: 'rate-limit-local',
+      );
+    }
+    try {
+      final settings = ActionCodeSettings(
+        url: 'https://planning-with-ai-a815d.firebaseapp.com/login',
+        handleCodeInApp: true,
+        androidPackageName: 'com.ntps.studyhub.ntps_study_hub',
+        androidInstallApp: true,
+        androidMinimumVersion: '24',
+      );
+      await _auth.sendSignInLinkToEmail(
+        email: cleanEmail,
+        actionCodeSettings: settings,
+      );
+      await _prefs.savePendingEmailLink(email: cleanEmail);
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure(_mapFirebaseAuthError(e), code: e.code);
+    }
+  }
+
+  /// Completes sign-in using a Firebase Email Link (from deep link or pasted URL)
+  /// with 15-minute client expiry UX check + full Firebase server validation.
+  Future<UserCredential> completeSignInWithEmailLink({
+    required String email,
+    required String emailLink,
+  }) async {
+    final pending = await _prefs.getPendingEmailLink();
+    if (pending.sentAt != null &&
+        DateTime.now().difference(pending.sentAt!).inMinutes >= 15) {
+      await _prefs.clearPendingEmailLink();
+      throw const AuthFailure(
+        'This sign-in link has expired (15-minute window). Please request a new link.',
+        code: 'expired-action-code',
+      );
+    }
+    if (!_auth.isSignInWithEmailLink(emailLink.trim())) {
+      throw const AuthFailure(
+        'That does not look like a valid Firebase sign-in link. Paste the complete link from your email.',
+        code: 'invalid-action-code',
+      );
+    }
+    try {
+      final credential = await _auth.signInWithEmailLink(
+        email: email.trim(),
+        emailLink: emailLink.trim(),
+      );
+      await _prefs.clearPendingEmailLink();
+      final user = credential.user;
+      if (user != null) {
+        warmUpTokenInBackground();
+        unawaited(_syncInBackground(user));
+      }
+      return credential;
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure(_mapFirebaseAuthError(e), code: e.code);
+    }
+  }
+
+  /// Returns provider IDs currently linked to the signed-in Firebase UID
+  /// (e.g. `['password', 'google.com']`).
+  List<String> get linkedProviderIds {
+    final user = _auth.currentUser;
+    if (user == null) return const [];
+    return user.providerData.map((p) => p.providerId).toList();
+  }
+
+  /// Safely links Google Sign-In to the CURRENT signed-in UID so the existing
+  /// `users/{uid}` Firestore profile is preserved without creating a duplicate.
+  Future<void> linkGoogleAccount() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw const AuthFailure('Please sign in first to link Google.');
+    }
+    if (linkedProviderIds.contains('google.com')) return;
+    try {
+      final provider = GoogleAuthProvider()
+        ..addScope('email')
+        ..addScope('profile')
+        ..setCustomParameters({'prompt': 'select_account'});
+      if (kIsWeb) {
+        await user.linkWithPopup(provider);
+      } else {
+        await user.linkWithProvider(provider);
+      }
+      await user.reload();
+    } on FirebaseAuthException catch (e) {
+      if (_isCanceledError(e.code)) return;
+      throw AuthFailure(_mapFirebaseAuthError(e), code: e.code);
+    }
+  }
+
+  /// Safely links Email/Password sign-in to the CURRENT Google-authenticated UID
+  /// so the student can sign in with either method using the exact same UID.
+  Future<void> linkEmailPasswordAccount({
+    required String password,
+  }) async {
+    final user = _auth.currentUser;
+    final email = user?.email?.trim() ?? '';
+    if (user == null || email.isEmpty) {
+      throw const AuthFailure('No verified email found on this account.');
+    }
+    if (linkedProviderIds.contains('password')) return;
+    try {
+      final cred = EmailAuthProvider.credential(
+        email: email,
+        password: password,
+      );
+      await user.linkWithCredential(cred);
+      await user.reload();
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure(_mapFirebaseAuthError(e), code: e.code);
+    }
+  }
+
   /// Sends an email verification link to the current signed-in user.
   Future<void> sendEmailVerification() async {
     final user = _auth.currentUser;

@@ -192,4 +192,57 @@ class LocalPrefsService {
     await prefs.setInt(key, next);
     return next;
   }
+
+  // ---------------------------------------------------------------------------
+  // Firebase Email Link sign-in pending state (expiry + hourly resend limits)
+  // ---------------------------------------------------------------------------
+
+  static const String _pendingLinkEmailKey = 'aartav_pending_email_link_addr';
+  static const String _pendingLinkSentMsKey = 'aartav_pending_email_link_ms';
+  static const String _linkSendHistoryKey = 'aartav_email_link_send_history';
+
+  Future<void> savePendingEmailLink({required String email}) async {
+    final prefs = await _prefs();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    await prefs.setString(_pendingLinkEmailKey, email.trim());
+    await prefs.setInt(_pendingLinkSentMsKey, nowMs);
+
+    // Track sends within the past hour for client-side rate-limit UX feedback
+    final history = (prefs.getStringList(_linkSendHistoryKey) ?? const [])
+        .map(int.tryParse)
+        .whereType<int>()
+        .where((ms) => nowMs - ms < const Duration(hours: 1).inMilliseconds)
+        .toList()
+      ..add(nowMs);
+    await prefs.setStringList(
+      _linkSendHistoryKey,
+      history.map((e) => '$e').toList(),
+    );
+  }
+
+  Future<({String email, DateTime? sentAt})> getPendingEmailLink() async {
+    final prefs = await _prefs();
+    final email = prefs.getString(_pendingLinkEmailKey) ?? '';
+    final ms = prefs.getInt(_pendingLinkSentMsKey);
+    return (
+      email: email,
+      sentAt: ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms),
+    );
+  }
+
+  Future<void> clearPendingEmailLink() async {
+    final prefs = await _prefs();
+    await prefs.remove(_pendingLinkEmailKey);
+    await prefs.remove(_pendingLinkSentMsKey);
+  }
+
+  Future<int> getEmailLinkSendsLastHour() async {
+    final prefs = await _prefs();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    return (prefs.getStringList(_linkSendHistoryKey) ?? const [])
+        .map(int.tryParse)
+        .whereType<int>()
+        .where((ms) => nowMs - ms < const Duration(hours: 1).inMilliseconds)
+        .length;
+  }
 }

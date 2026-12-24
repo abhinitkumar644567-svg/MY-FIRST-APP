@@ -616,6 +616,40 @@ class LocalPreviewAuthService implements AuthService {
   }
 
   @override
+  Future<void> sendSignInEmailLink(String email) async {
+    throw const AuthFailure(
+      'Authentication is deferred in this preview build.',
+    );
+  }
+
+  @override
+  Future<UserCredential> completeSignInWithEmailLink({
+    required String email,
+    required String emailLink,
+  }) async {
+    throw const AuthFailure(
+      'Authentication is deferred in this preview build.',
+    );
+  }
+
+  @override
+  List<String> get linkedProviderIds => const [];
+
+  @override
+  Future<void> linkGoogleAccount() async {
+    throw const AuthFailure(
+      'Authentication is deferred in this preview build.',
+    );
+  }
+
+  @override
+  Future<void> linkEmailPasswordAccount({required String password}) async {
+    throw const AuthFailure(
+      'Authentication is deferred in this preview build.',
+    );
+  }
+
+  @override
   Future<void> sendEmailVerification() async {}
 
   @override

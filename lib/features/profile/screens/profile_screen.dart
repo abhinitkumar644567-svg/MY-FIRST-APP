@@ -10,6 +10,7 @@ import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
+import '../../../services/device_lock_service.dart';
 import '../../../services/firestore_service.dart';
 import '../../auth/services/auth_controller.dart';
 import '../../leaderboard/screens/leaderboard_screen.dart';
@@ -345,6 +346,10 @@ class ProfileScreen extends StatelessWidget {
                         );
                       },
                     ),
+                    const Divider(),
+                    _DeviceLockToggleRow(),
+                    const Divider(),
+                    _LinkedAccountsRow(email: profile.email),
                   ],
                 ),
               ),
@@ -515,6 +520,301 @@ class _SettingsRow extends StatelessWidget {
         color: context.glass.textTertiary,
       ),
       onTap: onTap,
+    );
+  }
+}
+
+class _DeviceLockToggleRow extends StatefulWidget {
+  @override
+  State<_DeviceLockToggleRow> createState() => _DeviceLockToggleRowState();
+}
+
+class _DeviceLockToggleRowState extends State<_DeviceLockToggleRow> {
+  final _service = DeviceLockService();
+  bool _enabled = false;
+  bool _supported = true;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final enabled = await _service.isEnabled();
+    final supported = await _service.isDeviceSupported();
+    if (!mounted) return;
+    setState(() {
+      _enabled = enabled;
+      _supported = supported;
+    });
+  }
+
+  Future<void> _toggle(bool next) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final messenger = ScaffoldMessenger.of(context);
+      if (next && !_supported) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No fingerprint, face lock, or screen passcode is enrolled on this device.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (next) {
+        final verified = await _service.authenticate(
+          reason: 'Confirm your device lock to enable AARTAV App Lock',
+        );
+        if (!verified) {
+          messenger.showSnackBar(
+            const SnackBar(content: Text('Device lock verification canceled.')),
+          );
+          return;
+        }
+      }
+      await _service.setEnabled(next);
+      if (mounted) setState(() => _enabled = next);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+      leading: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: context.colors.primary.withValues(
+            alpha: context.isDark ? 0.16 : 0.10,
+          ),
+          borderRadius: BorderRadius.circular(11),
+        ),
+        child: Icon(
+          CupertinoIcons.lock_shield,
+          size: 18,
+          color: context.colors.primary,
+        ),
+      ),
+      title: Text(
+        'Device Unlock (Optional)',
+        style: context.textStyles.titleSmall,
+      ),
+      subtitle: Text(
+        _enabled
+            ? 'Require fingerprint or passcode on resume'
+            : 'Lock AARTAV when returning from background',
+        style: context.textStyles.bodySmall,
+      ),
+      trailing: Switch.adaptive(
+        value: _enabled,
+        onChanged: _busy ? null : _toggle,
+      ),
+    );
+  }
+}
+
+class _LinkedAccountsRow extends StatelessWidget {
+  const _LinkedAccountsRow({required this.email});
+
+  final String email;
+
+  void _showLinkingSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => _LinkedAccountsSheet(email: email),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final providers = context.read<AuthController>().linkedProviderIds;
+    final labels = <String>[
+      if (providers.contains('google.com')) 'Google',
+      if (providers.contains('password')) 'Email & Password',
+    ];
+    final subtitle = labels.isEmpty
+        ? 'Link Google & Email to keep one UID'
+        : 'Linked: ${labels.join(' · ')}';
+
+    return _SettingsRow(
+      icon: CupertinoIcons.link_circle,
+      title: 'Linked Sign-In Methods',
+      subtitle: subtitle,
+      onTap: () => _showLinkingSheet(context),
+    );
+  }
+}
+
+class _LinkedAccountsSheet extends StatefulWidget {
+  const _LinkedAccountsSheet({required this.email});
+
+  final String email;
+
+  @override
+  State<_LinkedAccountsSheet> createState() => _LinkedAccountsSheetState();
+}
+
+class _LinkedAccountsSheetState extends State<_LinkedAccountsSheet> {
+  final _passwordController = TextEditingController();
+  bool _showPasswordForm = false;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _linkGoogle() async {
+    final auth = context.read<AuthController>();
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await auth.linkGoogleAccount();
+    if (!mounted) return;
+    if (ok) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Google linked to your existing AARTAV account & UID!'),
+        ),
+      );
+      setState(() {});
+    } else if (auth.errorMessage != null) {
+      messenger.showSnackBar(SnackBar(content: Text(auth.errorMessage!)));
+    }
+  }
+
+  Future<void> _linkEmailPassword() async {
+    final password = _passwordController.text;
+    if (password.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a password of at least 6 characters.')),
+      );
+      return;
+    }
+    final auth = context.read<AuthController>();
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await auth.linkEmailPasswordAccount(password: password);
+    if (!mounted) return;
+    if (ok) {
+      _passwordController.clear();
+      setState(() => _showPasswordForm = false);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Email & Password linked to your existing AARTAV UID!'),
+        ),
+      );
+    } else if (auth.errorMessage != null) {
+      messenger.showSnackBar(SnackBar(content: Text(auth.errorMessage!)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthController>();
+    final providers = auth.linkedProviderIds;
+    final hasGoogle = providers.contains('google.com');
+    final hasPassword = providers.contains('password');
+
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: GlassSurface(
+        borderRadius: 28,
+        padding: const EdgeInsets.fromLTRB(22, 18, 22, 26),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: context.glass.cardBorder,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Linked Sign-In Methods',
+              style: context.textStyles.headlineSmall,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Link both Google and Email & Password for ${widget.email} so you always enter the exact same profile & UID.',
+              style: context.textStyles.bodySmall,
+            ),
+            const SizedBox(height: 16),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(CupertinoIcons.globe),
+              title: const Text('Google Sign-In'),
+              subtitle: Text(hasGoogle ? 'Connected' : 'Not linked yet'),
+              trailing: hasGoogle
+                  ? Icon(
+                      CupertinoIcons.checkmark_circle_fill,
+                      color: context.glass.success,
+                    )
+                  : TextButton(
+                      onPressed: auth.anyBusy ? null : _linkGoogle,
+                      child: const Text('Link'),
+                    ),
+            ),
+            const Divider(),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(CupertinoIcons.mail),
+              title: const Text('Email & Password'),
+              subtitle: Text(hasPassword ? 'Connected' : 'Not linked yet'),
+              trailing: hasPassword
+                  ? Icon(
+                      CupertinoIcons.checkmark_circle_fill,
+                      color: context.glass.success,
+                    )
+                  : TextButton(
+                      onPressed: auth.anyBusy
+                          ? null
+                          : () => setState(
+                                () => _showPasswordForm = !_showPasswordForm,
+                              ),
+                      child: Text(_showPasswordForm ? 'Close' : 'Link'),
+                    ),
+            ),
+            if (_showPasswordForm && !hasPassword) ...[
+              const SizedBox(height: 8),
+              TextField(
+                controller: _passwordController,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Set password (min 6 characters)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              FilledButton(
+                onPressed: auth.anyBusy ? null : _linkEmailPassword,
+                child: auth.isBusy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Save & Link Password'),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

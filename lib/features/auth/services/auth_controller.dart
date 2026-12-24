@@ -136,6 +136,88 @@ class AuthController extends ChangeNotifier {
     }
   }
 
+  List<String> get linkedProviderIds => _authService.linkedProviderIds;
+
+  Future<bool> sendEmailLink(String email) async {
+    _setBusy(true);
+    try {
+      await _authService.sendSignInEmailLink(email);
+      return true;
+    } on AuthFailure catch (e) {
+      _errorMessage = e.message;
+      return false;
+    } catch (_) {
+      _errorMessage =
+          'Could not send sign-in link right now. Please try again.';
+      return false;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<bool> completeEmailLinkSignIn({
+    required String email,
+    required String emailLink,
+  }) async {
+    _setBusy(true);
+    try {
+      await _authService.completeSignInWithEmailLink(
+        email: email,
+        emailLink: emailLink,
+      );
+      await _prefsService.saveLoginPreference(
+        remember: true,
+        email: email,
+      );
+      return true;
+    } on AuthFailure catch (e) {
+      _errorMessage = e.message;
+      return false;
+    } catch (_) {
+      _errorMessage =
+          'Could not verify the sign-in link. Please request a fresh one.';
+      return false;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<bool> linkGoogleAccount() async {
+    _isGoogleBusy = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      await _authService.linkGoogleAccount();
+      return true;
+    } on AuthFailure catch (e) {
+      _errorMessage = e.message;
+      return false;
+    } catch (_) {
+      _errorMessage = 'Could not link Google to this account. Please retry.';
+      return false;
+    } finally {
+      _isGoogleBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> linkEmailPasswordAccount({required String password}) async {
+    _setBusy(true);
+    try {
+      await _authService.linkEmailPasswordAccount(password: password);
+      return true;
+    } on AuthFailure catch (e) {
+      _errorMessage = e.message;
+      return false;
+    } catch (_) {
+      _errorMessage =
+          'Could not link Email & Password to this account. Please retry.';
+      return false;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   Future<bool> completeProfileSetup({
     required String uid,
     required String fullName,
