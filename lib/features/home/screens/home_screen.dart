@@ -9,8 +9,10 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../core/widgets/shimmer_skeleton.dart';
+import '../../../models/app_update_info.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
+import '../../../services/app_update_service.dart';
 import '../../../services/firestore_service.dart';
 import '../../../services/local_prefs_service.dart';
 import '../../study/screens/notes_screen.dart';
@@ -23,6 +25,7 @@ import '../widgets/feed_sections.dart';
 import '../widgets/home_header.dart';
 import '../widgets/learning_sections.dart';
 import '../widgets/quick_access_grid.dart';
+import '../widgets/update_banner_card.dart';
 import '../widgets/welcome_banner.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -39,14 +42,65 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _prefs = const LocalPrefsService();
+  final _updateService = AppUpdateService();
+
   DateTime? _notificationsSeenAt;
+  AppUpdateInfo? _availableUpdate;
+  UpdateProgress _updateProgress =
+      const UpdateProgress(stage: UpdateInstallStage.idle);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadSeenTimestamp();
+    _checkForAppUpdate();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _updateService.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkForAppUpdate();
+    }
+  }
+
+  Future<void> _checkForAppUpdate() async {
+    final update = await _updateService.checkForUpdate();
+    if (!mounted || update == null) return;
+    setState(() => _availableUpdate = update);
+  }
+
+  Future<void> _startInAppUpdate() async {
+    final info = _availableUpdate;
+    if (info == null) return;
+    await _updateService.downloadVerifyAndInstall(
+      info: info,
+      onProgress: (p) {
+        if (mounted) setState(() => _updateProgress = p);
+      },
+    );
+  }
+
+  Future<void> _dismissUpdate() async {
+    final info = _availableUpdate;
+    if (info == null || info.forceUpdate) return;
+    await _updateService.dismissVersion(info.versionCode);
+    if (mounted) {
+      setState(() {
+        _availableUpdate = null;
+        _updateProgress =
+            const UpdateProgress(stage: UpdateInstallStage.idle);
+      });
+    }
   }
 
   Future<void> _loadSeenTimestamp() async {
@@ -452,6 +506,18 @@ class _HomeScreenState extends State<HomeScreen> {
                                         onProfileTap: () =>
                                             widget.onNavigateTab(4),
                                       ),
+                                      if (_availableUpdate != null) ...[
+                                        const SizedBox(height: 10),
+                                        UpdateBannerCard(
+                                          info: _availableUpdate!,
+                                          progress: _updateProgress,
+                                          onUpdatePressed: _startInAppUpdate,
+                                          onDismiss: _dismissUpdate,
+                                          onOpenPermissionSettings: () =>
+                                              _updateService
+                                                  .openInstallPermissionSettings(),
+                                        ),
+                                      ],
                                       const SizedBox(height: 12),
                                       WelcomeBanner(
                                         profile: widget.profile,
@@ -518,6 +584,18 @@ class _HomeScreenState extends State<HomeScreen> {
                                         _openAnnouncementsSheet(announcements),
                                     onProfileTap: () => widget.onNavigateTab(4),
                                   ),
+                                  if (_availableUpdate != null) ...[
+                                    const SizedBox(height: 12),
+                                    UpdateBannerCard(
+                                      info: _availableUpdate!,
+                                      progress: _updateProgress,
+                                      onUpdatePressed: _startInAppUpdate,
+                                      onDismiss: _dismissUpdate,
+                                      onOpenPermissionSettings: () =>
+                                          _updateService
+                                              .openInstallPermissionSettings(),
+                                    ),
+                                  ],
                                   const SizedBox(height: 18),
                                   WelcomeBanner(
                                     profile: widget.profile,

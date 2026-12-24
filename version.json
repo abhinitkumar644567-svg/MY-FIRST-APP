@@ -1,0 +1,9 @@
+{
+  "versionName": "1.0.0",
+  "versionCode": 1,
+  "apkUrl": "https://github.com/abhinitkumar644567-svg/MY-FIRST-APP/releases/latest/download/AARTAV-release.apk",
+  "sha256": "",
+  "changelog": "Initial baseline release manifest. GitHub Actions updates this file automatically on every release build.",
+  "forceUpdate": false,
+  "publishedAt": "2026-12-24T00:00:00Z"
+}

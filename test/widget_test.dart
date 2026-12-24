@@ -8,12 +8,15 @@ import 'package:ntps_study_hub/features/chat/screens/chats_screen.dart';
 import 'package:ntps_study_hub/features/home/screens/home_screen.dart';
 import 'package:ntps_study_hub/features/home/widgets/empty_hub_animation.dart';
 import 'package:ntps_study_hub/features/home/widgets/learning_sections.dart';
+import 'package:ntps_study_hub/features/home/widgets/update_banner_card.dart';
 import 'package:ntps_study_hub/features/home/widgets/welcome_banner.dart';
 import 'package:ntps_study_hub/core/constants/app_avatars.dart';
 import 'package:ntps_study_hub/models/ai_quota.dart';
+import 'package:ntps_study_hub/models/app_update_info.dart';
 import 'package:ntps_study_hub/models/math_quiz_models.dart';
 import 'package:ntps_study_hub/models/study_models.dart';
 import 'package:ntps_study_hub/models/user_profile.dart';
+import 'package:ntps_study_hub/services/app_update_service.dart';
 import 'package:ntps_study_hub/services/firestore_service.dart';
 import 'package:ntps_study_hub/services/local_prefs_service.dart';
 import 'package:ntps_study_hub/services/local_preview_services.dart';
@@ -464,5 +467,47 @@ void main() {
     expect(totals.notesCompleted, 1);
     expect(totals.mathCorrect, 8);
     expect(await queue.getPendingCount('u1'), 3);
+  });
+
+  testWidgets('AppUpdateInfo parses version.json & UpdateBannerCard renders',
+      (tester) async {
+    final info = AppUpdateInfo.fromJson({
+      'versionName': '1.2.0',
+      'versionCode': 105,
+      'apkUrl': 'https://example.com/AARTAV-release.apk',
+      'sha256': 'ABC123',
+      'changelog': 'Faster startup & in-app updates.',
+      'forceUpdate': false,
+    });
+    expect(info.displayVersion, 'v1.2.0 (build 105)');
+    expect(info.sha256, 'abc123');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: UpdateBannerCard(
+              info: info,
+              progress: const UpdateProgress(
+                stage: UpdateInstallStage.downloading,
+                progress: 0.5,
+                downloadedBytes: 17 * 1024 * 1024,
+                totalBytes: 34 * 1024 * 1024,
+              ),
+              onUpdatePressed: () {},
+              onDismiss: () {},
+              onOpenPermissionSettings: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('New Update Available'), findsOneWidget);
+    expect(find.text('v1.2.0 (build 105)'), findsOneWidget);
+    expect(find.text('Downloading 17.0 / 34.0 MB...'), findsOneWidget);
   });
 }

@@ -53,6 +53,13 @@ abstract final class AppConstants {
   static const String aiEndpoint = String.fromEnvironment('NTPS_AI_ENDPOINT');
   static const String geminiApiKeyEnv = String.fromEnvironment('GEMINI_API_KEY');
 
+  // Remote version.json manifest URL updated by GitHub Actions on commit/release
+  static const String updateManifestUrl = String.fromEnvironment(
+    'UPDATE_MANIFEST_URL',
+    defaultValue:
+        'https://raw.githubusercontent.com/abhinitkumar644567-svg/MY-FIRST-APP/main/version.json',
+  );
+
   // When built with --dart-define=DEFER_AUTH=true, bypasses Firebase Auth gate
   // so the UI can be previewed in an APK before Firebase is configured.
   static const bool deferAuth = bool.fromEnvironment('DEFER_AUTH');
