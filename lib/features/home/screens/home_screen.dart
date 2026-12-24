@@ -7,6 +7,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_subjects.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
+import '../../../core/widgets/press_scale.dart';
 import '../../../core/widgets/shimmer_skeleton.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
@@ -14,6 +15,7 @@ import '../../../services/firestore_service.dart';
 import '../../../services/local_prefs_service.dart';
 import '../../study/screens/notes_screen.dart';
 import '../../study/screens/subject_detail_screen.dart';
+import '../../tests/screens/quick_math_test_screen.dart';
 import '../../tests/screens/test_detail_screen.dart';
 import '../../tests/screens/tests_screen.dart';
 import '../widgets/empty_hub_animation.dart';
@@ -256,6 +258,76 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _openQuickMathTest() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => QuickMathTestScreen(profile: widget.profile),
+      ),
+    );
+  }
+
+  Widget _buildQuickMathTestButton({bool compact = false}) {
+    return PressScale(
+      onTap: _openQuickMathTest,
+      enableHaptics: true,
+      child: ElevatedSurfaceCard(
+        borderRadius: compact ? 18 : 22,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 12 : 16,
+          vertical: compact ? 10 : 14,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: compact ? 34 : 40,
+              height: compact ? 34 : 40,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF0EA5E9), Color(0xFF14B8A6)],
+                ),
+                borderRadius: BorderRadius.circular(compact ? 11 : 13),
+              ),
+              child: Icon(
+                CupertinoIcons.number_square_fill,
+                size: compact ? 17 : 20,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Quick Math Test',
+                    style: context.textStyles.titleSmall?.copyWith(
+                      fontSize: compact ? 13.5 : 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    'Offline +, −, ×, ÷, % sprint · +1 pt each',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.textStyles.bodySmall?.copyWith(
+                      fontSize: compact ? 11 : 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              CupertinoIcons.chevron_right,
+              size: 16,
+              color: context.glass.textTertiary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _openTest(OnlineTest test) {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -397,7 +469,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                         onAiTap: () =>
                                             widget.onNavigateTab(3),
                                       ),
-                                      const SizedBox(height: 12),
+                                      const SizedBox(height: 10),
+                                      _buildQuickMathTestButton(compact: true),
+                                      const SizedBox(height: 10),
                                       Expanded(
                                         child: EmptyHubAnimation(
                                           onBrowseSubjects: () =>
@@ -460,6 +534,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                     onNotesTap: _openNotes,
                                     onAiTap: () => widget.onNavigateTab(3),
                                   ),
+                                  const SizedBox(height: 12),
+                                  _buildQuickMathTestButton(),
                                   const SizedBox(height: 26),
                                   SectionHeader(
                                     title: 'Continue Learning',

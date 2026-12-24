@@ -12,6 +12,7 @@ rules_version = '2';
 //   - email: string (required, immutable for owner, <= 254 chars, valid email format)
 //   - phone: string | null (optional, 0..24 chars)
 //   - profileImage: string | null (optional, http/https URL <= 2048 chars or empty/null)
+//   - avatarId: string | null (optional, 1..32 chars matching ^(boy_[1-3]|girl_[1-3]|neutral_[1-2])$ or empty/null)
 //   - createdAt: timestamp (required, immutable, must equal request.time on create)
 //   - lastLogin: timestamp (required, must equal request.time on create and owner update)
 //   - role: string (required, immutable for owner; MUST be 'student' on create;
@@ -33,6 +34,7 @@ rules_version = '2';
 //   - uid: string (required, immutable, must equal path {uid} and request.auth.uid)
 //   - fullName: string (required, 1..120 chars)
 //   - profileImage: string | null (optional, http/https URL <= 2048 chars or empty/null)
+//   - avatarId: string | null (optional, 1..32 chars matching ^(boy_[1-3]|girl_[1-3]|neutral_[1-2])$ or empty/null)
 //   - grade: string (required, 0..60 chars)
 //   - board: string (required, 0..60 chars)
 //   - section: string (required, 0..60 chars)
@@ -128,6 +130,32 @@ rules_version = '2';
 //   - dateKey: string (required, immutable, must equal path {dateKey} and match ^[0-9]{4}-[0-9]{2}-[0-9]{2}$)
 //   - count: int (required, starts at 1 on create, increments by exactly +1 on update up to limit)
 //   - limit: int (required, immutable, 1 <= value <= 15; app default is 10)
+//   - updatedAt: timestamp (required, must equal request.time)
+//
+// Subcollection: users/{uid}/pointEvents/{eventId}
+// Document ID: Unique event identifier (immutable anti-cheat points ledger; no update/delete)
+// Fields:
+//   - eventId: string (required, 1..120 chars, must equal path {eventId})
+//   - type: string (required, enum ['math_test', 'note_complete', 'chapter_complete'])
+//   - points: int (required; math_test: 0..50, note_complete: == 10,
+//                  chapter_complete: == 100 with activeDwellSeconds >= 30 and 0.60 <= dwellRatio <= 1.0)
+//   - activeDwellSeconds: int (required, 0..86400)
+//   - dwellRatio: number (required, int or float, 0.0 <= value <= 1.0)
+//   - createdAt: timestamp (required, must equal request.time)
+//
+// Collection: leaderboard/{uid}
+// Document ID: Firebase Auth UID (symmetric-visibility public leaderboard entry)
+// Fields:
+//   - uid: string (required, immutable, must equal path {uid})
+//   - visibilityTier: string (required, enum ['full', 'minimal', 'hidden'])
+//   - displayName: string (required; full: 1..80, minimal: 1..4 initials, hidden: 0..4)
+//   - shortInfo: string (required; full: 0..80, minimal/hidden: '')
+//   - avatarId: string | null (optional, 1..32 chars matching ^(boy_[1-3]|girl_[1-3]|neutral_[1-2])$ or empty/null)
+//   - profileImage: string | null (optional, http/https URL <= 2048 chars or empty/null)
+//   - totalPoints: int (required, 0..1000000; <= 500 on create, monotonic & delta <= 500 on update)
+//   - mathCorrect: int (required, 0..100000; monotonic non-decreasing on update)
+//   - notesCompleted: int (required, 0..10000; monotonic non-decreasing on update)
+//   - chaptersCompleted: int (required, 0..5000; monotonic non-decreasing on update)
 //   - updatedAt: timestamp (required, must equal request.time)
 //
 // Collection: tests/{testId}
@@ -268,6 +296,21 @@ service cloud.firestore {
              isValidUrl(data[field]);
     }
 
+    // Validate optional/nullable avatar preset ID field (absent, null, empty, or allowed preset).
+    function isValidNullableAvatarId(data, field) {
+      return !(field in data) ||
+             data[field] == null ||
+             data[field] == '' ||
+             (isValidStringRange(data[field], 1, 32) &&
+              data[field].matches("^(boy_[1-3]|girl_[1-3]|neutral_[1-2])$"));
+    }
+
+    // Look up the signed-in caller's own leaderboard visibility tier.
+    // Call only after checking exists(...) on the caller's leaderboard document.
+    function callerLeaderboardTier() {
+      return get(/databases/$(database)/documents/leaderboard/$(request.auth.uid)).data.visibilityTier;
+    }
+
     // Check if the signed-in user participates in an existing 1-to-1 chat room.
     function isChatParticipant(chatId) {
       return isAuthenticated() &&
@@ -307,6 +350,7 @@ service cloud.firestore {
         'email',
         'phone',
         'profileImage',
+        'avatarId',
         'createdAt',
         'lastLogin',
         'role',
@@ -327,6 +371,7 @@ service cloud.firestore {
              (data.email.size() == 0 || isValidEmail(data.email)) &&
              isValidNullableString(data, 'phone', 0, 24) &&
              isValidNullableUrl(data, 'profileImage') &&
+             isValidNullableAvatarId(data, 'avatarId') &&
              data.createdAt is timestamp &&
              data.lastLogin is timestamp &&
              data.role in ['student', 'teacher', 'admin'] &&
@@ -354,6 +399,7 @@ service cloud.firestore {
         'uid',
         'fullName',
         'profileImage',
+        'avatarId',
         'grade',
         'board',
         'section',
@@ -365,6 +411,7 @@ service cloud.firestore {
              data.uid is string && data.uid == uid &&
              isValidStringRange(data.fullName, 1, 120) &&
              isValidNullableUrl(data, 'profileImage') &&
+             isValidNullableAvatarId(data, 'avatarId') &&
              isValidStringRange(data.grade, 0, 60) &&
              isValidStringRange(data.board, 0, 60) &&
              isValidStringRange(data.section, 0, 60) &&
@@ -521,6 +568,91 @@ service cloud.firestore {
              data.updatedAt == request.time;
     }
 
+    function isValidPointEvent(data, eventId) {
+      let fields = [
+        'eventId',
+        'type',
+        'points',
+        'activeDwellSeconds',
+        'dwellRatio',
+        'createdAt'
+      ];
+      return hasRequiredFields(data, fields) &&
+             hasOnlyAllowedFields(data, fields) &&
+             isValidStringRange(data.eventId, 1, 120) &&
+             data.eventId == eventId &&
+             data.type in ['math_test', 'note_complete', 'chapter_complete'] &&
+             isValidIntRange(data.activeDwellSeconds, 0, 86400) &&
+             (data.dwellRatio is int || data.dwellRatio is float) &&
+             data.dwellRatio >= 0.0 &&
+             data.dwellRatio <= 1.0 &&
+             data.points is int &&
+             (
+               (data.type == 'math_test' &&
+                data.points >= 0 &&
+                data.points <= 50) ||
+               (data.type == 'note_complete' &&
+                data.points == 10) ||
+               (data.type == 'chapter_complete' &&
+                data.points == 100 &&
+                data.activeDwellSeconds >= 30 &&
+                data.dwellRatio >= 0.60 &&
+                data.dwellRatio <= 1.0)
+             ) &&
+             data.createdAt is timestamp &&
+             data.createdAt == request.time;
+    }
+
+    function isValidLeaderboardEntry(data, uid) {
+      let required = [
+        'uid',
+        'visibilityTier',
+        'displayName',
+        'shortInfo',
+        'totalPoints',
+        'mathCorrect',
+        'notesCompleted',
+        'chaptersCompleted',
+        'updatedAt'
+      ];
+      let allowed = [
+        'uid',
+        'visibilityTier',
+        'displayName',
+        'shortInfo',
+        'avatarId',
+        'profileImage',
+        'totalPoints',
+        'mathCorrect',
+        'notesCompleted',
+        'chaptersCompleted',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             data.uid is string && data.uid == uid &&
+             data.visibilityTier in ['full', 'minimal', 'hidden'] &&
+             (
+               (data.visibilityTier == 'full' &&
+                isValidStringRange(data.displayName, 1, 80) &&
+                isValidStringRange(data.shortInfo, 0, 80)) ||
+               (data.visibilityTier == 'minimal' &&
+                isValidStringRange(data.displayName, 1, 4) &&
+                data.shortInfo is string && data.shortInfo == '') ||
+               (data.visibilityTier == 'hidden' &&
+                isValidStringRange(data.displayName, 0, 4) &&
+                data.shortInfo is string && data.shortInfo == '')
+             ) &&
+             isValidNullableAvatarId(data, 'avatarId') &&
+             isValidNullableUrl(data, 'profileImage') &&
+             isValidIntRange(data.totalPoints, 0, 1000000) &&
+             isValidIntRange(data.mathCorrect, 0, 100000) &&
+             isValidIntRange(data.notesCompleted, 0, 10000) &&
+             isValidIntRange(data.chaptersCompleted, 0, 5000) &&
+             data.updatedAt is timestamp &&
+             data.updatedAt == request.time;
+    }
+
     function isValidTest(data) {
       let required = [
         'title',
@@ -653,6 +785,7 @@ service cloud.firestore {
             'fullName',
             'phone',
             'profileImage',
+            'avatarId',
             'grade',
             'board',
             'section',
@@ -745,6 +878,14 @@ service cloud.firestore {
                          request.resource.data.count == resource.data.count + 1 &&
                          request.resource.data.count <= resource.data.limit;
         allow delete: if false;
+      }
+
+      // Immutable anti-cheat points ledger (no update/delete for strict deduplication).
+      match /pointEvents/{eventId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow create: if isOwner(uid) &&
+                         isValidPointEvent(request.resource.data, eventId);
+        allow update, delete: if false;
       }
     }
 
@@ -866,6 +1007,36 @@ service cloud.firestore {
     match /subjects/{subjectId} {
       allow read: if isAuthenticated();
       allow create, update: if isAdmin() && isValidSubject(request.resource.data, subjectId);
+      allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // Symmetric-Visibility Leaderboard
+    // ===============================================================
+
+    match /leaderboard/{uid} {
+      // Owner and admin can always read. Authenticated peers may read ONLY
+      // non-hidden entries whose visibilityTier matches their own tier.
+      allow read: if isOwner(uid) ||
+                     isAdmin() ||
+                     (isAuthenticated() &&
+                      exists(/databases/$(database)/documents/leaderboard/$(request.auth.uid)) &&
+                      resource.data.visibilityTier != 'hidden' &&
+                      resource.data.visibilityTier == callerLeaderboardTier());
+
+      allow create: if isOwner(uid) &&
+                       isValidLeaderboardEntry(request.resource.data, uid) &&
+                       request.resource.data.totalPoints <= 500;
+
+      allow update: if isOwner(uid) &&
+                       isValidLeaderboardEntry(request.resource.data, uid) &&
+                       areImmutableFieldsUnchanged(['uid']) &&
+                       request.resource.data.totalPoints >= resource.data.totalPoints &&
+                       (request.resource.data.totalPoints - resource.data.totalPoints) <= 500 &&
+                       request.resource.data.mathCorrect >= resource.data.mathCorrect &&
+                       request.resource.data.notesCompleted >= resource.data.notesCompleted &&
+                       request.resource.data.chaptersCompleted >= resource.data.chaptersCompleted;
+
       allow delete: if isAdmin();
     }
 

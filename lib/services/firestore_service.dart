@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../core/constants/app_constants.dart';
 import '../models/ai_quota.dart';
 import '../models/chat_models.dart';
+import '../models/leaderboard_models.dart';
 import '../models/study_models.dart';
 import '../models/user_profile.dart';
 
@@ -636,5 +637,176 @@ class FirestoreService {
       });
       return AiQuotaStatus(dateKey: dateKey, used: next, limit: docLimit);
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Avatar Selection / Upload Sync (`users/{uid}`, `userDirectory/{uid}`, `leaderboard/{uid}`)
+  // ---------------------------------------------------------------------------
+
+  Future<void> updateUserAvatar({
+    required String uid,
+    String? avatarId,
+    String? profileImage,
+  }) async {
+    final cleanAvatarId =
+        (avatarId != null && avatarId.trim().isNotEmpty) ? avatarId.trim() : null;
+    final cleanImage = (profileImage != null && profileImage.trim().isNotEmpty)
+        ? profileImage.trim()
+        : null;
+
+    final dirSnap = await _dirDoc(uid).get();
+    final lbRef =
+        _db.collection(AppConstants.leaderboardCollection).doc(uid);
+    final lbSnap = await lbRef.get();
+
+    final batch = _db.batch();
+    batch.update(_userDoc(uid), {
+      'avatarId': cleanAvatarId,
+      'profileImage': cleanImage,
+      'lastLogin': FieldValue.serverTimestamp(),
+    });
+    if (dirSnap.exists) {
+      batch.update(_dirDoc(uid), {
+        'avatarId': cleanAvatarId,
+        'profileImage': cleanImage,
+        'lastSeen': FieldValue.serverTimestamp(),
+      });
+    }
+    if (lbSnap.exists) {
+      batch.update(lbRef, {
+        'avatarId': cleanAvatarId,
+        'profileImage': cleanImage,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Symmetric-Visibility Leaderboard & Anti-Cheat Points Ledger
+  // ---------------------------------------------------------------------------
+
+  Stream<List<LeaderboardEntry>> streamLeaderboard({
+    required LeaderboardVisibility visibilityTier,
+    required String myUid,
+  }) {
+    final col = _db.collection(AppConstants.leaderboardCollection);
+    if (visibilityTier == LeaderboardVisibility.hidden) {
+      return col.doc(myUid).snapshots().map(
+            (doc) => doc.exists ? [LeaderboardEntry.fromFirestore(doc)] : const [],
+          );
+    }
+
+    // Query matches caller's own tier so Firestore rules prove symmetric visibility!
+    return col
+        .where('visibilityTier', isEqualTo: visibilityTier.key)
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs.map(LeaderboardEntry.fromFirestore).toList()
+        ..sort((a, b) => b.totalPoints.compareTo(a.totalPoints));
+      return list;
+    });
+  }
+
+  /// Writes deduplicated `pointEvents/{eventId}` documents and monotonically
+  /// updates `leaderboard/{uid}` (strictly capped <= 500 pts delta per batch).
+  Future<int> batchSyncPointsAndLeaderboard({
+    required UserProfile profile,
+    required List<PointEvent> pendingEvents,
+    required LeaderboardVisibility visibilityTier,
+  }) async {
+    final uid = profile.uid;
+    final lbRef = _db.collection(AppConstants.leaderboardCollection).doc(uid);
+
+    // Filter out eventIds already recorded on the server (anti-cheat dedup)
+    final freshEvents = <PointEvent>[];
+    for (final ev in pendingEvents) {
+      final evRef = _userDoc(uid)
+          .collection(AppConstants.pointEventsSubcollection)
+          .doc(ev.eventId);
+      final snap = await evRef.get();
+      if (!snap.exists) {
+        freshEvents.add(ev);
+      }
+    }
+
+    // Compute symmetric display fields matching firestore.rules strictly
+    final safeName = profile.fullName.trim().isEmpty
+        ? 'Student'
+        : profile.fullName.trim();
+    final clippedFull =
+        safeName.length > 80 ? safeName.substring(0, 80) : safeName;
+    final shortInfo = visibilityTier == LeaderboardVisibility.full
+        ? (profile.shortAcademicInfo.length > 80
+            ? profile.shortAcademicInfo.substring(0, 80)
+            : profile.shortAcademicInfo)
+        : '';
+    final displayName =
+        visibilityTier == LeaderboardVisibility.full ? clippedFull : profile.initials;
+
+    var addedPts = 0;
+    var addedMath = 0;
+    var addedNotes = 0;
+    var addedChapters = 0;
+    final batchEvents = <PointEvent>[];
+    for (final ev in freshEvents) {
+      if (addedPts + ev.points > 500) break; // Match Firestore <= 500 batch cap
+      batchEvents.add(ev);
+      addedPts += ev.points;
+      if (ev.type == 'math_test') addedMath += ev.points;
+      if (ev.type == 'note_complete') addedNotes += 1;
+      if (ev.type == 'chapter_complete') addedChapters += 1;
+    }
+
+    final lbSnap = await lbRef.get();
+    final batch = _db.batch();
+
+    for (final ev in batchEvents) {
+      final evRef = _userDoc(uid)
+          .collection(AppConstants.pointEventsSubcollection)
+          .doc(ev.eventId);
+      batch.set(evRef, ev.toFirestoreCreateMap());
+    }
+
+    if (!lbSnap.exists) {
+      batch.set(lbRef, {
+        'uid': uid,
+        'visibilityTier': visibilityTier.key,
+        'displayName': displayName,
+        'shortInfo': shortInfo,
+        if (profile.avatarId != null && profile.avatarId!.trim().isNotEmpty)
+          'avatarId': profile.avatarId!.trim(),
+        'profileImage': profile.profileImage,
+        'totalPoints': addedPts,
+        'mathCorrect': addedMath,
+        'notesCompleted': addedNotes,
+        'chaptersCompleted': addedChapters,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } else {
+      final cur = lbSnap.data() ?? const <String, dynamic>{};
+      final curPts = (cur['totalPoints'] as num?)?.toInt() ?? 0;
+      final curMath = (cur['mathCorrect'] as num?)?.toInt() ?? 0;
+      final curNotes = (cur['notesCompleted'] as num?)?.toInt() ?? 0;
+      final curCh = (cur['chaptersCompleted'] as num?)?.toInt() ?? 0;
+
+      batch.update(lbRef, {
+        'visibilityTier': visibilityTier.key,
+        'displayName': displayName,
+        'shortInfo': shortInfo,
+        'avatarId': profile.avatarId?.trim().isNotEmpty == true
+            ? profile.avatarId!.trim()
+            : null,
+        'profileImage': profile.profileImage,
+        'totalPoints': curPts + addedPts,
+        'mathCorrect': curMath + addedMath,
+        'notesCompleted': curNotes + addedNotes,
+        'chaptersCompleted': curCh + addedChapters,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+    return batchEvents.length;
   }
 }

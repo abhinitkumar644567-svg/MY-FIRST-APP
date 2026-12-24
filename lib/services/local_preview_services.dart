@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../core/constants/app_constants.dart';
 import '../models/ai_quota.dart';
 import '../models/chat_models.dart';
+import '../models/leaderboard_models.dart';
 import '../models/study_models.dart';
 import '../models/user_profile.dart';
 import 'auth_service.dart';
@@ -488,6 +489,55 @@ class LocalPreviewFirestoreService implements FirestoreService {
     _aiQuotaCtrl.add(status);
     return status;
   }
+
+  @override
+  Future<void> updateUserAvatar({
+    required String uid,
+    String? avatarId,
+    String? profileImage,
+  }) async {
+    _profile = _profile.copyWith(
+      avatarId: avatarId,
+      profileImage: profileImage,
+      clearAvatarId: avatarId == null || avatarId.isEmpty,
+      clearProfileImage: profileImage == null || profileImage.isEmpty,
+    );
+    _profileCtrl.add(_profile);
+  }
+
+  @override
+  Stream<List<LeaderboardEntry>> streamLeaderboard({
+    required LeaderboardVisibility visibilityTier,
+    required String myUid,
+  }) async* {
+    yield [
+      LeaderboardEntry(
+        uid: myUid,
+        visibilityTier: visibilityTier,
+        displayName: visibilityTier == LeaderboardVisibility.full
+            ? _profile.fullName
+            : _profile.initials,
+        shortInfo: visibilityTier == LeaderboardVisibility.full
+            ? _profile.shortAcademicInfo
+            : '',
+        avatarId: _profile.avatarId,
+        profileImage: _profile.profileImage,
+        totalPoints: 0,
+        mathCorrect: 0,
+        notesCompleted: 0,
+        chaptersCompleted: 0,
+        updatedAt: DateTime.now(),
+      ),
+    ];
+  }
+
+  @override
+  Future<int> batchSyncPointsAndLeaderboard({
+    required UserProfile profile,
+    required List<PointEvent> pendingEvents,
+    required LeaderboardVisibility visibilityTier,
+  }) async =>
+      0;
 
   /// Closes all broadcast stream controllers to avoid memory leaks.
   void dispose() {

@@ -11,6 +11,7 @@ class UserProfile {
     required this.email,
     this.phone,
     this.profileImage,
+    this.avatarId,
     required this.createdAt,
     required this.lastLogin,
     this.role = AppConstants.defaultRole,
@@ -29,6 +30,7 @@ class UserProfile {
   final String email;
   final String? phone;
   final String? profileImage;
+  final String? avatarId;
   final DateTime createdAt;
   final DateTime lastLogin;
   final String role;
@@ -84,6 +86,14 @@ class UserProfile {
     return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
   }
 
+  String get shortAcademicInfo {
+    final parts = [
+      if (grade?.trim().isNotEmpty ?? false) grade!.trim(),
+      if (board?.trim().isNotEmpty ?? false) board!.trim(),
+    ];
+    return parts.isEmpty ? 'Student' : parts.join(' · ');
+  }
+
   factory UserProfile.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc,
   ) {
@@ -94,6 +104,7 @@ class UserProfile {
       email: (data['email'] as String?) ?? '',
       phone: data['phone'] as String?,
       profileImage: data['profileImage'] as String?,
+      avatarId: data['avatarId'] as String?,
       createdAt: _parseDate(data['createdAt']),
       lastLogin: _parseDate(data['lastLogin']),
       role: (data['role'] as String?) ?? AppConstants.defaultRole,
@@ -117,6 +128,8 @@ class UserProfile {
       'email': email.trim(),
       if (phone != null && phone!.trim().isNotEmpty) 'phone': phone!.trim(),
       'profileImage': profileImage,
+      if (avatarId != null && avatarId!.trim().isNotEmpty)
+        'avatarId': avatarId!.trim(),
       'createdAt': FieldValue.serverTimestamp(),
       'lastLogin': FieldValue.serverTimestamp(),
       'role': AppConstants.defaultRole,
@@ -139,6 +152,8 @@ class UserProfile {
       'uid': uid,
       'fullName': fullName.trim().isEmpty ? 'Student' : fullName.trim(),
       'profileImage': profileImage,
+      if (avatarId != null && avatarId!.trim().isNotEmpty)
+        'avatarId': avatarId!.trim(),
       'grade': (grade?.trim().isNotEmpty ?? false) ? grade!.trim() : 'Student',
       'board': (board?.trim().isNotEmpty ?? false) ? board!.trim() : '',
       'section': (section?.trim().isNotEmpty ?? false) ? section!.trim() : '',
@@ -151,6 +166,9 @@ class UserProfile {
     String? fullName,
     String? phone,
     String? profileImage,
+    String? avatarId,
+    bool clearAvatarId = false,
+    bool clearProfileImage = false,
     DateTime? lastLogin,
     String? grade,
     String? board,
@@ -165,7 +183,9 @@ class UserProfile {
       fullName: fullName ?? this.fullName,
       email: email,
       phone: phone ?? this.phone,
-      profileImage: profileImage ?? this.profileImage,
+      profileImage:
+          clearProfileImage ? null : (profileImage ?? this.profileImage),
+      avatarId: clearAvatarId ? null : (avatarId ?? this.avatarId),
       createdAt: createdAt,
       lastLogin: lastLogin ?? this.lastLogin,
       role: role,
@@ -188,6 +208,7 @@ class UserProfile {
       'email': email,
       'phone': phone,
       'profileImage': profileImage,
+      'avatarId': avatarId,
       'createdAt': createdAt.toIso8601String(),
       'lastLogin': lastLogin.toIso8601String(),
       'role': role,
@@ -209,6 +230,7 @@ class UserProfile {
       email: (data['email'] as String?) ?? '',
       phone: data['phone'] as String?,
       profileImage: data['profileImage'] as String?,
+      avatarId: data['avatarId'] as String?,
       createdAt: _parseDate(data['createdAt']),
       lastLogin: _parseDate(data['lastLogin']),
       role: (data['role'] as String?) ?? AppConstants.defaultRole,
@@ -239,6 +261,7 @@ class DirectoryUser {
     required this.uid,
     required this.fullName,
     this.profileImage,
+    this.avatarId,
     this.grade = 'Student',
     this.board = '',
     this.section = '',
@@ -249,6 +272,7 @@ class DirectoryUser {
   final String uid;
   final String fullName;
   final String? profileImage;
+  final String? avatarId;
   final String grade;
   final String board;
   final String section;
@@ -287,6 +311,7 @@ class DirectoryUser {
       uid: (data['uid'] as String?) ?? doc.id,
       fullName: (data['fullName'] as String?) ?? 'Student',
       profileImage: data['profileImage'] as String?,
+      avatarId: data['avatarId'] as String?,
       grade: (data['grade'] as String?) ?? 'Student',
       board: (data['board'] as String?) ?? '',
       section: (data['section'] as String?) ?? '',

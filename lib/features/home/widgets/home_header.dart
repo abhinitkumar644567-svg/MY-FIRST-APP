@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ntps_logo.dart';
 import '../../../core/widgets/press_scale.dart';
+import '../../../core/widgets/user_avatar.dart';
 import '../../../models/user_profile.dart';
 
 /// Top header with NTPS logo, greeting, notification bell, and profile avatar.
@@ -109,58 +110,15 @@ class HomeHeader extends StatelessWidget {
         PressScale(
           onTap: onProfileTap,
           enableHaptics: true,
-          child: Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  context.colors.primary,
-                  context.colors.primary.withValues(alpha: 0.78),
-                ],
-              ),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: context.isDark ? 0.24 : 0.7),
-                width: 1.5,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: context.colors.primary.withValues(alpha: 0.24),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                  spreadRadius: -3,
-                ),
-              ],
+          child: UserAvatar(
+            name: profile.fullName,
+            avatarId: profile.avatarId,
+            imageUrl: profile.profileImage,
+            size: 40,
+            borderColor: Colors.white.withValues(
+              alpha: context.isDark ? 0.24 : 0.7,
             ),
-            alignment: Alignment.center,
-            child: (profile.profileImage?.isNotEmpty ?? false)
-                ? ClipOval(
-                    child: Image.network(
-                      profile.profileImage!,
-                      width: 40,
-                      height: 40,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Text(
-                        profile.initials,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                    ),
-                  )
-                : Text(
-                    profile.initials,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13.5,
-                    ),
-                  ),
+            borderWidth: 1.5,
           ),
         ),
       ],

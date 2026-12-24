@@ -9,13 +9,17 @@ import 'package:ntps_study_hub/features/home/screens/home_screen.dart';
 import 'package:ntps_study_hub/features/home/widgets/empty_hub_animation.dart';
 import 'package:ntps_study_hub/features/home/widgets/learning_sections.dart';
 import 'package:ntps_study_hub/features/home/widgets/welcome_banner.dart';
+import 'package:ntps_study_hub/core/constants/app_avatars.dart';
 import 'package:ntps_study_hub/models/ai_quota.dart';
+import 'package:ntps_study_hub/models/math_quiz_models.dart';
 import 'package:ntps_study_hub/models/study_models.dart';
 import 'package:ntps_study_hub/models/user_profile.dart';
 import 'package:ntps_study_hub/services/firestore_service.dart';
 import 'package:ntps_study_hub/services/local_prefs_service.dart';
 import 'package:ntps_study_hub/services/local_preview_services.dart';
+import 'package:ntps_study_hub/services/math_quiz_generator.dart';
 import 'package:ntps_study_hub/services/offline_ai_engine.dart';
+import 'package:ntps_study_hub/services/points_queue_service.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -364,5 +368,101 @@ void main() {
     expect(byok.isExhausted, isFalse);
     expect(byok.remaining, 10);
     expect(AiQuotaStatus.todayUtcKey(DateTime.utc(2026, 12, 23)), '2026-12-23');
+  });
+
+  test('AppAvatars provides 8 unique valid boy/girl/neutral presets', () {
+    expect(AppAvatars.all.length, 8);
+    final ids = AppAvatars.all.map((a) => a.id).toSet();
+    expect(ids.length, 8);
+    for (final a in AppAvatars.all) {
+      expect(AppAvatars.validIdRegex.hasMatch(a.id), isTrue);
+      expect(a.assetPath, endsWith('.webp'));
+    }
+  });
+
+  test('MathQuizGenerator guarantees clean division & 4 unique options', () {
+    final gen = MathQuizGenerator();
+    final qs = gen.generate(
+      count: 25,
+      operations: {MathOp.add, MathOp.sub, MathOp.mul, MathOp.div, MathOp.mod},
+      tier: MathTimerTier.medium,
+    );
+    expect(qs.length, 25);
+    expect(MathTimerTier.short.secondsPerQuestion, 10);
+    expect(MathTimerTier.medium.secondsPerQuestion, 20);
+    expect(MathTimerTier.hard.secondsPerQuestion, 30);
+
+    for (final q in qs) {
+      expect(q.options.toSet().length, 4);
+      expect(q.options, contains(q.correctAnswer));
+      if (q.op == MathOp.div) {
+        expect(q.b, greaterThan(0));
+        expect(q.a % q.b, 0);
+        expect(q.a ~/ q.b, q.correctAnswer);
+      }
+      if (q.op == MathOp.sub) {
+        expect(q.correctAnswer, greaterThanOrEqualTo(0));
+      }
+      if (q.op == MathOp.mod) {
+        expect(q.a % q.b, q.correctAnswer);
+      }
+    }
+  });
+
+  test('PointsQueueService enforces dwell threshold & deduplicates eventId', () async {
+    SharedPreferences.setMockInitialValues({});
+    const queue = PointsQueueService();
+
+    // Opening chapter immediately (5s / 45s = 11%) -> 0 pts!
+    final tooEarly = await queue.claimChapterComplete(
+      uid: 'u1',
+      subjectId: 'physics',
+      chapterKey: 'Optics',
+      activeDwellSeconds: 5,
+    );
+    expect(tooEarly, isFalse);
+
+    // >= 60% active dwell (30s / 45s = 67%) -> +100 pts!
+    final valid = await queue.claimChapterComplete(
+      uid: 'u1',
+      subjectId: 'physics',
+      chapterKey: 'Optics',
+      activeDwellSeconds: 30,
+    );
+    expect(valid, isTrue);
+
+    // Duplicate claim for same chapter -> blocked!
+    final dup = await queue.claimChapterComplete(
+      uid: 'u1',
+      subjectId: 'physics',
+      chapterKey: 'Optics',
+      activeDwellSeconds: 45,
+    );
+    expect(dup, isFalse);
+
+    // Note bonus (+10) & duplicate block
+    expect(await queue.claimNoteComplete(uid: 'u1', noteId: 'n1'), isTrue);
+    expect(await queue.claimNoteComplete(uid: 'u1', noteId: 'n1'), isFalse);
+
+    // Offline math test (+1 per correct answer)
+    await queue.saveMathResultAndEnqueuePoints(
+      uid: 'u1',
+      result: MathQuizResult(
+        id: 'quiz_1',
+        correctCount: 8,
+        totalQuestions: 10,
+        totalSeconds: 42.5,
+        timerTierLabel: 'Short',
+        operationsLabel: '+ − × ÷',
+        completedAt: DateTime(2026, 12, 24),
+      ),
+    );
+
+    final totals = await queue.loadLocalTotals('u1');
+    expect(totals.totalPoints, 118); // 100 + 10 + 8
+    expect(totals.chaptersCompleted, 1);
+    expect(totals.notesCompleted, 1);
+    expect(totals.mathCorrect, 8);
+    expect(await queue.getPendingCount('u1'), 3);
   });
 }

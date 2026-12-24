@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -8,10 +10,12 @@ import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../models/study_models.dart';
 import '../../../services/firestore_service.dart';
+import '../../../services/points_queue_service.dart';
 import 'notes_screen.dart';
 
-/// Displays a subject's chapter progress tracker (real Firestore updates),
-/// focus areas, study resources, and quick note entry.
+/// Displays a subject's chapter progress tracker, anti-cheat active dwell
+/// timer (+100 leaderboard pts ONLY after >= 60% active reading time),
+/// core syllabus areas, study resources, and quick note entry.
 class SubjectDetailScreen extends StatefulWidget {
   const SubjectDetailScreen({
     super.key,
@@ -26,13 +30,84 @@ class SubjectDetailScreen extends StatefulWidget {
   State<SubjectDetailScreen> createState() => _SubjectDetailScreenState();
 }
 
-class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
+class _SubjectDetailScreenState extends State<SubjectDetailScreen>
+    with WidgetsBindingObserver {
   final _topicController = TextEditingController();
+  final _pointsQueue = const PointsQueueService();
+
   bool _saving = false;
   int? _draftCompleted;
 
+  // Anti-cheat active foreground dwell timer (pauses automatically when backgrounded)
+  Timer? _dwellTimer;
+  bool _isForeground = true;
+  int _activeDwellSeconds = 0;
+  bool _chapterAlreadyClaimed = false;
+  String _activeChapterKey = '';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _activeChapterKey = widget.subject.focusAreas.first;
+    _checkClaimed();
+    _dwellTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!_isForeground || !mounted || _chapterAlreadyClaimed) return;
+      if (_activeDwellSeconds < PointsQueueService.defaultChapterTargetSeconds) {
+        setState(() => _activeDwellSeconds++);
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isForeground = state == AppLifecycleState.resumed;
+  }
+
+  Future<void> _checkClaimed() async {
+    final safeKey =
+        _activeChapterKey.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+    final claimed = await _pointsQueue.isEventClaimed(
+      widget.uid,
+      'chapter_${widget.subject.id}_$safeKey',
+    );
+    if (mounted) setState(() => _chapterAlreadyClaimed = claimed);
+  }
+
+  Future<void> _claimChapterPoints() async {
+    final ok = await _pointsQueue.claimChapterComplete(
+      uid: widget.uid,
+      subjectId: widget.subject.id,
+      chapterKey: _activeChapterKey,
+      activeDwellSeconds: _activeDwellSeconds,
+    );
+    if (!mounted) return;
+    if (ok) {
+      setState(() => _chapterAlreadyClaimed = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            '+100 chapter points earned & queued for Leaderboard!',
+          ),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _chapterAlreadyClaimed
+                ? 'Already claimed for this chapter.'
+                : 'Read actively for at least 60% (${PointsQueueService.minChapterDwellSeconds}s) to unlock +100 pts.',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _dwellTimer?.cancel();
     _topicController.dispose();
     super.dispose();
   }
@@ -79,6 +154,13 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
         ? Color.lerp(subject.accentColor, Colors.white, 0.2)!
         : subject.accentColor;
 
+    final dwellRatio = (_activeDwellSeconds /
+            PointsQueueService.defaultChapterTargetSeconds)
+        .clamp(0.0, 1.0);
+    final canClaimChapter = !_chapterAlreadyClaimed &&
+        dwellRatio >= PointsQueueService.minChapterDwellRatio &&
+        _activeDwellSeconds >= PointsQueueService.minChapterDwellSeconds;
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: AmbientBackdrop(
@@ -90,11 +172,11 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
               final total = progress?.totalChapters ?? subject.totalChapters;
               final completed =
                   _draftCompleted ?? progress?.completedChapters ?? 0;
-              final ratio = total <= 0 ? 0.0 : (completed / total).clamp(0.0, 1.0);
-              final currentTopic =
-                  (progress?.lastTopic.isNotEmpty ?? false)
-                      ? progress!.lastTopic
-                      : subject.focusAreas.first;
+              final ratio =
+                  total <= 0 ? 0.0 : (completed / total).clamp(0.0, 1.0);
+              final currentTopic = (progress?.lastTopic.isNotEmpty ?? false)
+                  ? progress!.lastTopic
+                  : subject.focusAreas.first;
 
               if (_topicController.text.isEmpty &&
                   (progress?.lastTopic.isNotEmpty ?? false)) {
@@ -141,6 +223,87 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
+                  // Active dwell anti-cheat +100 pts card
+                  GlassSurface(
+                    borderRadius: 22,
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              CupertinoIcons.rosette,
+                              size: 18,
+                              color: _chapterAlreadyClaimed
+                                  ? context.glass.success
+                                  : const Color(0xFFF59E0B),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _chapterAlreadyClaimed
+                                    ? 'Chapter +100 pts Claimed'
+                                    : 'Active Study Timer ($_activeDwellSeconds/${PointsQueueService.defaultChapterTargetSeconds}s)',
+                                style: context.textStyles.titleSmall,
+                              ),
+                            ),
+                            Text(
+                              '${(dwellRatio * 100).round()}%',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: canClaimChapter || _chapterAlreadyClaimed
+                                    ? context.glass.success
+                                    : accent,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: LinearProgressIndicator(
+                            value: _chapterAlreadyClaimed ? 1.0 : dwellRatio,
+                            minHeight: 6,
+                            backgroundColor: context.glass.cardMuted,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              canClaimChapter || _chapterAlreadyClaimed
+                                  ? context.glass.success
+                                  : accent,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _chapterAlreadyClaimed
+                                    ? 'Anti-cheat verified · Duplicate claims blocked.'
+                                    : canClaimChapter
+                                        ? 'Active dwell threshold met! Claim your reward.'
+                                        : 'Stay active ≥ 60% (${PointsQueueService.minChapterDwellSeconds}s) to unlock +100 pts.',
+                                style: context.textStyles.labelSmall,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            FilledButton(
+                              onPressed:
+                                  canClaimChapter ? _claimChapterPoints : null,
+                              style: FilledButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                backgroundColor: context.glass.success,
+                              ),
+                              child: Text(
+                                _chapterAlreadyClaimed ? 'Claimed' : '+100 pts',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   GlassSurface(
                     borderRadius: 26,
                     padding: const EdgeInsets.all(20),
@@ -302,9 +465,12 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
                               ),
                               onTap: () {
                                 _topicController.text = area;
+                                _activeChapterKey = area;
+                                _activeDwellSeconds = 0;
+                                _checkClaimed();
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text('Selected topic: $area'),
+                                    content: Text('Selected chapter: $area'),
                                   ),
                                 );
                               },

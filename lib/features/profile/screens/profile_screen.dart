@@ -7,11 +7,14 @@ import '../../../core/constants/app_subjects.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../core/widgets/glass_surface.dart';
+import '../../../core/widgets/user_avatar.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/firestore_service.dart';
 import '../../auth/services/auth_controller.dart';
+import '../../leaderboard/screens/leaderboard_screen.dart';
 import '../../study/screens/notes_screen.dart';
+import '../widgets/avatar_picker_sheet.dart';
 import 'edit_profile_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -84,46 +87,43 @@ class ProfileScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(20),
                 child: Row(
                   children: [
-                    Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            context.colors.primary,
-                            context.colors.primary.withValues(alpha: 0.72),
-                          ],
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: (profile.profileImage?.isNotEmpty ?? false)
-                          ? ClipOval(
-                              child: Image.network(
-                                profile.profileImage!,
-                                width: 64,
-                                height: 64,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) => Text(
-                                  profile.initials,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                    GestureDetector(
+                      onTap: () => AvatarPickerSheet.show(context, profile),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          UserAvatar(
+                            name: profile.fullName,
+                            avatarId: profile.avatarId,
+                            imageUrl: profile.profileImage,
+                            size: 68,
+                            borderColor: context.colors.primary
+                                .withValues(alpha: 0.45),
+                            borderWidth: 2,
+                          ),
+                          Positioned(
+                            right: -2,
+                            bottom: -2,
+                            child: Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                color: context.colors.primary,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: context.glass.cardSurface,
+                                  width: 2,
                                 ),
                               ),
-                            )
-                          : Text(
-                              profile.initials,
-                              style: const TextStyle(
+                              child: const Icon(
+                                CupertinoIcons.camera_fill,
+                                size: 11,
                                 color: Colors.white,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w700,
                               ),
                             ),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -210,6 +210,24 @@ class ProfileScreen extends StatelessWidget {
                     },
                   );
                 },
+              ),
+              const SizedBox(height: 14),
+              ElevatedSurfaceCard(
+                borderRadius: 20,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                child: _SettingsRow(
+                  icon: CupertinoIcons.rosette,
+                  iconColor: const Color(0xFFF59E0B),
+                  title: 'Leaderboard',
+                  subtitle: 'Top 3 podium, rankings & your points',
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => LeaderboardScreen(profile: profile),
+                      ),
+                    );
+                  },
+                ),
               ),
               const SizedBox(height: 22),
               Text('Appearance', style: context.textStyles.titleMedium),

@@ -18,6 +18,8 @@ abstract final class AppConstants {
   static const String testAttemptsSubcollection = 'testAttempts';
   static const String aiChatsSubcollection = 'aiChats';
   static const String aiQuotaSubcollection = 'aiQuota';
+  static const String pointEventsSubcollection = 'pointEvents';
+  static const String leaderboardCollection = 'leaderboard';
   static const String testsCollection = 'tests';
   static const String announcementsCollection = 'announcements';
   static const String resourcesCollection = 'resources';

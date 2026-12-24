@@ -9,6 +9,7 @@ import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../models/study_models.dart';
 import '../../../services/firestore_service.dart';
+import '../../../services/points_queue_service.dart';
 
 /// Full Firestore CRUD notes manager scoped to `users/{uid}/notes`.
 class NotesScreen extends StatefulWidget {
@@ -26,12 +27,38 @@ class NotesScreen extends StatefulWidget {
 }
 
 class _NotesScreenState extends State<NotesScreen> {
+  final _pointsQueue = const PointsQueueService();
   String? _filterSubjectId;
+  Set<String> _claimedNoteEvents = const {};
 
   @override
   void initState() {
     super.initState();
     _filterSubjectId = widget.initialSubjectId;
+    _loadClaimedNotes();
+  }
+
+  Future<void> _loadClaimedNotes() async {
+    final ids = await _pointsQueue.loadClaimedIds(widget.uid);
+    if (mounted) setState(() => _claimedNoteEvents = ids);
+  }
+
+  Future<void> _markNoteComplete(StudyNote note) async {
+    final ok = await _pointsQueue.claimNoteComplete(
+      uid: widget.uid,
+      noteId: note.id,
+    );
+    if (!mounted) return;
+    if (ok) {
+      setState(() {
+        _claimedNoteEvents = {..._claimedNoteEvents, 'note_${note.id}'};
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('+10 bonus pts earned & queued for Leaderboard!'),
+        ),
+      );
+    }
   }
 
   Future<void> _openEditor({StudyNote? existing}) async {
@@ -363,6 +390,64 @@ class _NotesScreenState extends State<NotesScreen> {
                               Text(
                                 note.content,
                                 style: context.textStyles.bodyMedium,
+                              ),
+                              const SizedBox(height: 10),
+                              Builder(
+                                builder: (_) {
+                                  final claimed = _claimedNoteEvents
+                                      .contains('note_${note.id}');
+                                  return Align(
+                                    alignment: Alignment.centerRight,
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(12),
+                                      onTap: claimed
+                                          ? null
+                                          : () => _markNoteComplete(note),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: claimed
+                                              ? context.glass.success
+                                                  .withValues(alpha: 0.14)
+                                              : context.glass.accentSoft,
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              claimed
+                                                  ? CupertinoIcons
+                                                      .checkmark_circle_fill
+                                                  : CupertinoIcons.rosette,
+                                              size: 13,
+                                              color: claimed
+                                                  ? context.glass.success
+                                                  : context.colors.primary,
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              claimed
+                                                  ? 'Completed (+10)'
+                                                  : 'Mark Done (+10 pts)',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: claimed
+                                                    ? context.glass.success
+                                                    : context.colors.primary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
                             ],
                           ),
