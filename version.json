@@ -1,9 +1,9 @@
 {
   "versionName": "1.0.0",
-  "versionCode": 105,
-  "apkUrl": "https://github.com/abhinitkumar644567-svg/MY-FIRST-APP/releases/download/v1.0.0-b105/AARTAV-release.apk",
-  "sha256": "662d6e7f031728ccabc9e6c3ed287739c500c017b68f7cecd990d6d541230594",
-  "changelog": "fix(ui,audio): stop chat/home send jumps, add distinct send sounds, dedupe toasts & clean clutter",
+  "versionCode": 106,
+  "apkUrl": "https://github.com/abhinitkumar644567-svg/MY-FIRST-APP/releases/download/v1.0.0-b106/AARTAV-release.apk",
+  "sha256": "91b9308ab60ccd8d503d461c1713157cf954d8c4ba933904a6a96538ff5ecf4d",
+  "changelog": "feat(tests,chat): backend-only test evaluation, anti-cheat rules & WhatsApp soft delete",
   "forceUpdate": false,
-  "publishedAt": "2026-12-25T09:04:51Z"
+  "publishedAt": "2026-12-25T17:25:45Z"
 }
