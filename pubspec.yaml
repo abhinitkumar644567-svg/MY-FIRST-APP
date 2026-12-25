@@ -51,6 +51,7 @@ dependencies:
   path_provider: ^2.1.7
   crypto: ^3.0.8
   local_auth: ^3.0.4
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:
@@ -77,6 +78,7 @@ flutter:
   assets:
     - assets/images/mebai_logo.png
     - assets/avatars/
+    - assets/sounds/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

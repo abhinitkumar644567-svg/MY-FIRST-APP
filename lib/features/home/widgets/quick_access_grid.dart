@@ -49,7 +49,7 @@ class QuickAccessGrid extends StatelessWidget {
       ),
       _ShortcutSpec(
         title: 'AARTAV AI',
-        subtitle: 'Offline & Gemini chat',
+        subtitle: 'Ask doubts anytime',
         icon: CupertinoIcons.sparkles,
         accent: AppColors.mathematics,
         onTap: onAiTap,

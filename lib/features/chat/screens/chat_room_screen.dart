@@ -7,20 +7,23 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_notifier.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../models/chat_models.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/firestore_service.dart';
+import '../../../services/send_sound_service.dart';
 
 /// Polished WhatsApp-style chat room screen supporting both 1-to-1 Personal
 /// Chat and the shared AARTAV Community Group Chat:
 /// - Memoized Firestore stream (zero listener resets on `setState`)
 /// - Optimistic instant message rendering with clock / double-check / retry icons
 /// - Grouped consecutive message bubbles & day dividers
-/// - Auto-scroll when near bottom + floating "Jump to latest" pill
-/// - Quick emoji picker & Study Note sharing attachment button
-/// - Keyboard-safe composer bar
+/// - Auto-scroll anchored strictly to `maxScrollExtent` + "Jump to latest" pill
+/// - Distinct crisp offline "tick" send sound (rate-limited, non-overlapping)
+/// - Deduplicated error/status notices via [AppNotifier]
+/// - Locked header height & localized keyboard-safe composer bar
 class ChatRoomScreen extends StatefulWidget {
   const ChatRoomScreen.direct({
     super.key,
@@ -53,11 +56,12 @@ class ChatRoomScreen extends StatefulWidget {
 
 class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _messageController = TextEditingController();
-  final _scrollController = ScrollController();
+  final _scrollController = ScrollController(keepScrollOffset: true);
 
   late final Stream<List<ChatMessage>> _messagesStream;
   final List<ChatMessage> _optimisticMessages = [];
   bool _showJumpToLatest = false;
+  bool _scrollQueued = false;
   int _lastSeenCount = 0;
 
   static const _quickEmojis = [
@@ -95,17 +99,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   Future<void> _send([String? overrideText]) async {
     if (!widget.me.hasValidPhone) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content:
-              Text('Please add your phone number in Profile to send messages.'),
-        ),
+      AppNotifier.showOnce(
+        context,
+        key: 'chat_phone_required',
+        message: 'Please add your phone number in Profile to send messages.',
       );
       return;
     }
     final text = (overrideText ?? _messageController.text).trim();
     if (text.isEmpty) return;
     if (overrideText == null) _messageController.clear();
+
+    // Subtle crisp "tick" sound (offline, rate-limited, respects silent mode)
+    unawaited(SendSoundService.instance.playLiveChatSend());
 
     // Instant optimistic message rendering (clock icon while in-flight)
     final tempId = 'local_${DateTime.now().microsecondsSinceEpoch}';
@@ -162,8 +168,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           }
         });
       }
-      messenger.showSnackBar(
-        SnackBar(content: Text('Message not sent: $e')),
+      AppNotifier.showMessengerOnce(
+        messenger,
+        key: 'chat_send_failed',
+        isError: true,
+        message: AppNotifier.sanitizeErrorMessage(
+          e,
+          fallback: 'Message could not be sent. Tap the bubble to retry.',
+        ),
       );
     }
   }
@@ -174,14 +186,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   void _scrollToBottom() {
+    if (_scrollQueued) return;
+    _scrollQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent + 140,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-        );
-      }
+      _scrollQueued = false;
+      if (!mounted || !_scrollController.hasClients) return;
+      final maxExtent = _scrollController.position.maxScrollExtent;
+      if ((maxExtent - _scrollController.offset).abs() < 2) return;
+      _scrollController.animateTo(
+        maxExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
     });
   }
 
@@ -349,22 +365,28 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       backgroundColor: Colors.transparent,
       body: AmbientBackdrop(
         child: SafeArea(
-          child: Column(
-            children: [
-              // Sticky Liquid Glass top bar
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-                child: GlassSurface(
-                  borderRadius: 22,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 8,
-                  ),
-                  child: Row(
+          child: Padding(
+            padding: EdgeInsets.only(bottom: keyboardInset),
+            child: Column(
+              children: [
+                // Fixed-height sticky Liquid Glass top bar (never shifts on send)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                  child: SizedBox(
+                    height: 58,
+                    child: GlassSurface(
+                      borderRadius: 22,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      child: Row(
                     children: [
                       IconButton(
                         onPressed: () => Navigator.of(context).pop(),
@@ -452,7 +474,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ],
                   ),
                 ),
-              ),
+                  ),
+                ),
               Expanded(
                 child: Stack(
                   children: [
@@ -526,8 +549,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         }
 
                         return ListView.builder(
+                          key: PageStorageKey('chat_room_${widget.chatId}'),
                           controller: _scrollController,
-                          physics: const BouncingScrollPhysics(),
+                          physics: const ClampingScrollPhysics(),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
                           padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
                           itemCount: messages.length,
                           itemBuilder: (context, index) {
@@ -773,6 +799,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),

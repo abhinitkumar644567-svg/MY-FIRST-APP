@@ -212,25 +212,6 @@ class _QuickMathTestScreenState extends State<QuickMathTestScreen> {
                         style: context.textStyles.headlineMedium,
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.glass.accentSoft,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        'OFFLINE',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          color: context.colors.primary,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -265,7 +246,7 @@ class _QuickMathTestScreenState extends State<QuickMathTestScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Instant random questions · Clean division · +1 Leaderboard pt per correct answer.',
+                'Pick your pace and sharpen your speed.',
                 style: context.textStyles.bodySmall,
               ),
               const SizedBox(height: 18),
@@ -388,7 +369,7 @@ class _QuickMathTestScreenState extends State<QuickMathTestScreen> {
         ),
         if (_history.isNotEmpty) ...[
           const SizedBox(height: 24),
-          Text('Recent Local Scores', style: context.textStyles.titleMedium),
+          Text('Recent Scores', style: context.textStyles.titleMedium),
           const SizedBox(height: 10),
           ..._history.take(5).map(
                 (r) => Padding(
@@ -590,7 +571,7 @@ class _QuickMathTestScreenState extends State<QuickMathTestScreen> {
               Text('Sprint Complete!', style: context.textStyles.displayMedium),
               const SizedBox(height: 4),
               Text(
-                'Saved locally & queued +${r.correctCount} pts for Leaderboard.',
+                'Nice work! Your score has been saved.',
                 textAlign: TextAlign.center,
                 style: context.textStyles.bodySmall,
               ),

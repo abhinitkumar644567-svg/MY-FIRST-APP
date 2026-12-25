@@ -21,8 +21,10 @@ import 'package:ntps_study_hub/services/firestore_service.dart';
 import 'package:ntps_study_hub/services/local_prefs_service.dart';
 import 'package:ntps_study_hub/services/local_preview_services.dart';
 import 'package:ntps_study_hub/services/math_quiz_generator.dart';
+import 'package:ntps_study_hub/core/utils/app_notifier.dart';
 import 'package:ntps_study_hub/services/offline_ai_engine.dart';
 import 'package:ntps_study_hub/services/points_queue_service.dart';
+import 'package:ntps_study_hub/services/send_sound_service.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -531,5 +533,79 @@ void main() {
     expect(cleared.sentAt, isNull);
     // Hourly send history remains intact even after clearing the pending link
     expect(await prefs.getEmailLinkSendsLastHour(), 2);
+  });
+
+  test('AppNotifier deduplicates events within cooldown and sanitizes errors',
+      () {
+    var fakeNow = DateTime(2026, 12, 25, 10, 0, 0);
+    AppNotifier.debugConfigure(clock: () => fakeNow);
+
+    expect(
+      AppNotifier.shouldShow('chat_send_failed',
+          cooldown: const Duration(seconds: 6)),
+      isTrue,
+    );
+    // Repeated trigger within cooldown -> suppressed
+    fakeNow = fakeNow.add(const Duration(seconds: 3));
+    expect(
+      AppNotifier.shouldShow('chat_send_failed',
+          cooldown: const Duration(seconds: 6)),
+      isFalse,
+    );
+    // Distinct key still allowed immediately
+    expect(
+      AppNotifier.shouldShow('ai_send_failed',
+          cooldown: const Duration(seconds: 6)),
+      isTrue,
+    );
+    // After cooldown expires -> allowed again
+    fakeNow = fakeNow.add(const Duration(seconds: 4));
+    expect(
+      AppNotifier.shouldShow('chat_send_failed',
+          cooldown: const Duration(seconds: 6)),
+      isTrue,
+    );
+
+    expect(
+      AppNotifier.sanitizeErrorMessage(
+        Exception('[cloud_firestore/unavailable] SocketException reset'),
+      ),
+      contains('offline'),
+    );
+    expect(
+      AppNotifier.sanitizeErrorMessage(
+        Exception('firebase_auth/permission-denied stack trace'),
+      ),
+      'Unable to complete this action right now.',
+    );
+    AppNotifier.debugReset();
+  });
+
+  test('SendSoundService rate-limits rapid consecutive taps', () {
+    final base = DateTime(2026, 12, 25, 10, 0, 0);
+    expect(
+      SendSoundService.canTriggerAfter(
+        lastPlayed: null,
+        now: base,
+        minInterval: const Duration(milliseconds: 180),
+      ),
+      isTrue,
+    );
+    expect(
+      SendSoundService.canTriggerAfter(
+        lastPlayed: base,
+        now: base.add(const Duration(milliseconds: 80)),
+        minInterval: const Duration(milliseconds: 180),
+      ),
+      isFalse,
+    );
+    expect(
+      SendSoundService.canTriggerAfter(
+        lastPlayed: base,
+        now: base.add(const Duration(milliseconds: 200)),
+        minInterval: const Duration(milliseconds: 180),
+      ),
+      isTrue,
+    );
   });
 }

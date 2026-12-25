@@ -190,8 +190,8 @@ class _EmptyHubAnimationState extends State<EmptyHubAnimation>
               const SizedBox(height: 5),
               Text(
                 isCompact
-                    ? 'Tests & lessons will sync here soon.'
-                    : 'No cloud content yet. When study data arrives, this feed will unlock smoothly. Until then, explore subjects or chat with AARTAV AI.',
+                    ? 'Explore subjects or ask AARTAV AI anytime.'
+                    : 'Your lessons and tests will appear here as they unlock. Until then, explore subjects or chat with AARTAV AI.',
                 textAlign: TextAlign.center,
                 maxLines: isCompact ? 2 : 3,
                 overflow: TextOverflow.ellipsis,

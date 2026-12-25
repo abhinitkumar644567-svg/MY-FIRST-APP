@@ -54,7 +54,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
       context: context,
       barrierDismissible: true,
       builder: (dlgCtx) {
-        final remaining = shownCount == 0 ? 'Reminder 1 of 2' : 'Final reminder (2 of 2)';
         return Dialog(
           backgroundColor: Colors.transparent,
           insetPadding: const EdgeInsets.symmetric(horizontal: 24),
@@ -88,14 +87,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
                   'Complete Your Profile',
                   textAlign: TextAlign.center,
                   style: dlgCtx.textStyles.headlineMedium,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  remaining,
-                  style: dlgCtx.textStyles.labelSmall?.copyWith(
-                    color: dlgCtx.colors.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
                 ),
                 const SizedBox(height: 10),
                 Text(
@@ -154,6 +145,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
     return Scaffold(
       extendBody: true,
+      resizeToAvoidBottomInset: false,
       backgroundColor: Colors.transparent,
       body: AmbientBackdrop(
         child: Stack(

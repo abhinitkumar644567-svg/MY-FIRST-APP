@@ -45,23 +45,52 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _prefs = const LocalPrefsService();
   final _updateService = AppUpdateService();
+  final _scrollController = ScrollController(keepScrollOffset: true);
+
+  late Stream<Map<String, SubjectProgress>> _progressStream;
+  late Stream<List<AnnouncementItem>> _announcementsStream;
+  late Stream<List<OnlineTest>> _testsStream;
+  late Stream<List<ActivityItem>> _activityStream;
+  late Stream<List<StudyResource>> _resourcesStream;
+  String? _streamsUid;
 
   DateTime? _notificationsSeenAt;
   AppUpdateInfo? _availableUpdate;
   UpdateProgress _updateProgress =
       const UpdateProgress(stage: UpdateInstallStage.idle);
 
+  void _initStreams(String uid) {
+    if (_streamsUid == uid) return;
+    _streamsUid = uid;
+    final firestore = context.read<FirestoreService>();
+    _progressStream = firestore.streamSubjectProgress(uid);
+    _announcementsStream = firestore.streamAnnouncements();
+    _testsStream = firestore.streamTests();
+    _activityStream = firestore.streamActivity(uid);
+    _resourcesStream = firestore.streamResources();
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _initStreams(widget.profile.uid);
     _loadSeenTimestamp();
     _checkForAppUpdate();
   }
 
   @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.profile.uid != widget.profile.uid) {
+      _initStreams(widget.profile.uid);
+    }
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _scrollController.dispose();
     _updateService.dispose();
     super.dispose();
   }
@@ -361,7 +390,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ),
                   Text(
-                    'Offline +, −, ×, ÷, % sprint · +1 pt each',
+                    'Fast mental math practice',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: context.textStyles.bodySmall?.copyWith(
@@ -425,13 +454,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final firestore = context.read<FirestoreService>();
-    final uid = widget.profile.uid;
     final bottomClearance =
         MediaQuery.paddingOf(context).bottom + AppConstants.bottomNavContentClearance;
 
     return StreamBuilder<Map<String, SubjectProgress>>(
-      stream: firestore.streamSubjectProgress(uid),
+      stream: _progressStream,
       builder: (context, progressSnap) {
         final progressMap = progressSnap.data ?? const {};
         var totalCompleted = 0;
@@ -445,7 +472,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             totalChapters == 0 ? 0.0 : totalCompleted / totalChapters;
 
         return StreamBuilder<List<AnnouncementItem>>(
-          stream: firestore.streamAnnouncements(),
+          stream: _announcementsStream,
           builder: (context, announceSnap) {
             final announcements = announceSnap.data ?? const [];
             final hasUnread = announcements.any(
@@ -455,17 +482,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             );
 
             return StreamBuilder<List<OnlineTest>>(
-              stream: firestore.streamTests(),
+              stream: _testsStream,
               builder: (context, testsSnap) {
                 final tests = testsSnap.data ?? const [];
 
                 return StreamBuilder<List<ActivityItem>>(
-                  stream: firestore.streamActivity(uid),
+                  stream: _activityStream,
                   builder: (context, activitySnap) {
                     final activity = activitySnap.data ?? const [];
 
                     return StreamBuilder<List<StudyResource>>(
-                      stream: firestore.streamResources(),
+                      stream: _resourcesStream,
                       builder: (context, resSnap) {
                         final resources = resSnap.data ?? const [];
 
@@ -567,6 +594,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 maxWidth: AppConstants.maxContentWidth,
                               ),
                               child: ListView(
+                                key: const PageStorageKey('home_feed_scroll'),
+                                controller: _scrollController,
                                 physics: const BouncingScrollPhysics(
                                   parent: AlwaysScrollableScrollPhysics(),
                                 ),

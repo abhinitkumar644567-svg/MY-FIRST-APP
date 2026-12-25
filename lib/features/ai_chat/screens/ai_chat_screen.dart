@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_subjects.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_notifier.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/ntps_logo.dart';
 import '../../../core/widgets/primary_button.dart';
@@ -19,12 +20,13 @@ import '../../../services/auth_service.dart';
 import '../../../services/firestore_service.dart';
 import '../../../services/local_prefs_service.dart';
 import '../../../services/offline_ai_engine.dart';
+import '../../../services/send_sound_service.dart';
 
 /// Maximum-strength AARTAV AI Chat screen:
 /// - Memoized Firestore streams (zero listener churn)
-/// - Real-time SSE streaming bubble + typing indicator
-/// - Per-user daily quota pill for shared app Gemini API (~100 students/day)
-/// - Strict BYOK key separation (never exposes the shared app env key!)
+/// - Real-time SSE streaming bubble isolated via ValueNotifier (no parent jump)
+/// - Distinct soft futuristic AI send chime (rate-limited, non-overlapping)
+/// - Deduplicated error/status notices via [AppNotifier]
 /// - Follow-up chips, date dividers, jump-to-latest pill & keyboard-safe bar
 class AiChatScreen extends StatefulWidget {
   const AiChatScreen({super.key, required this.profile});
@@ -37,9 +39,10 @@ class AiChatScreen extends StatefulWidget {
 
 class _AiChatScreenState extends State<AiChatScreen> {
   final _inputController = TextEditingController();
-  final _scrollController = ScrollController();
+  final _scrollController = ScrollController(keepScrollOffset: true);
   final _aiService = AiAssistantService();
   final _prefs = const LocalPrefsService();
+  final ValueNotifier<String> _streamingTextNotifier = ValueNotifier<String>('');
 
   Stream<List<AiChatMessage>>? _messagesStream;
   Stream<AiQuotaStatus>? _quotaStream;
@@ -58,8 +61,9 @@ class _AiChatScreenState extends State<AiChatScreen> {
   bool _hasByokKey = false;
   bool _showJumpToLatest = false;
   bool _quotaExhaustedBanner = false;
+  bool _scrollQueued = false;
+  DateTime? _lastStreamScrollAt;
   String _selectedModel = AppConstants.defaultGeminiModel;
-  String _streamingText = '';
   String _streamingSource = 'gemini';
   String? _lastReplySource;
   List<String> _followUps = const [];
@@ -134,23 +138,36 @@ class _AiChatScreenState extends State<AiChatScreen> {
     _attemptsSub?.cancel();
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
+    _streamingTextNotifier.dispose();
     _inputController.dispose();
     _aiService.dispose();
     super.dispose();
   }
 
-  void _scrollToBottom({bool animated = true}) {
+  void _scrollToBottom({bool animated = true, bool throttled = false}) {
+    if (throttled) {
+      final now = DateTime.now();
+      if (_lastStreamScrollAt != null &&
+          now.difference(_lastStreamScrollAt!).inMilliseconds < 120) {
+        return;
+      }
+      _lastStreamScrollAt = now;
+    }
+    if (_scrollQueued) return;
+    _scrollQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scrollController.hasClients) return;
-      final target = _scrollController.position.maxScrollExtent + 160;
+      _scrollQueued = false;
+      if (!mounted || !_scrollController.hasClients) return;
+      final maxExtent = _scrollController.position.maxScrollExtent;
+      if ((maxExtent - _scrollController.offset).abs() < 2) return;
       if (animated) {
         _scrollController.animateTo(
-          target,
-          duration: const Duration(milliseconds: 240),
+          maxExtent,
+          duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
         );
       } else {
-        _scrollController.jumpTo(target);
+        _scrollController.jumpTo(maxExtent);
       }
     });
   }
@@ -159,10 +176,13 @@ class _AiChatScreenState extends State<AiChatScreen> {
     final text = (preset ?? _inputController.text).trim();
     if (text.isEmpty || _sending) return;
 
+    // Distinct soft futuristic AI pulse chime (offline, rate-limited)
+    unawaited(SendSoundService.instance.playAiSend());
+
     _inputController.clear();
+    _streamingTextNotifier.value = '';
     setState(() {
       _sending = true;
-      _streamingText = '';
       _streamingSource = _hasByokKey ? 'byok' : 'gemini';
       _followUps = const [];
     });
@@ -210,11 +230,11 @@ class _AiChatScreenState extends State<AiChatScreen> {
               lastEvent = event;
               if (!mounted) return;
               if (!event.isDone) {
-                setState(() {
-                  _streamingText = event.accumulatedText;
-                  _streamingSource = event.source;
-                });
-                if (!_showJumpToLatest) _scrollToBottom(animated: false);
+                _streamingSource = event.source;
+                _streamingTextNotifier.value = event.accumulatedText;
+                if (!_showJumpToLatest) {
+                  _scrollToBottom(animated: false, throttled: true);
+                }
               }
             },
             onError: (Object err) {
@@ -244,16 +264,20 @@ class _AiChatScreenState extends State<AiChatScreen> {
       _scrollToBottom();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not send message: $e')),
+        AppNotifier.showOnce(
+          context,
+          key: 'ai_send_failed',
+          isError: true,
+          message: AppNotifier.sanitizeErrorMessage(
+            e,
+            fallback: 'Could not get a response right now. Please try again.',
+          ),
         );
       }
     } finally {
+      _streamingTextNotifier.value = '';
       if (mounted) {
-        setState(() {
-          _sending = false;
-          _streamingText = '';
-        });
+        setState(() => _sending = false);
       }
     }
   }
@@ -352,16 +376,14 @@ class _AiChatScreenState extends State<AiChatScreen> {
                         if (sheetCtx.mounted) {
                           Navigator.of(sheetCtx).pop();
                         }
-                        messenger.showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              keyController.text.trim().isEmpty
-                                  ? (_aiService.hasSharedAppAi
-                                      ? 'Using shared daily quota (${AppConstants.dailySharedAiLimit}/day).'
-                                      : 'Offline AI mode active.')
-                                  : 'Personal Gemini API key saved on device (unlimited BYOK).',
-                            ),
-                          ),
+                        AppNotifier.showMessengerOnce(
+                          messenger,
+                          key: 'ai_settings_saved',
+                          message: keyController.text.trim().isEmpty
+                              ? (_aiService.hasSharedAppAi
+                                  ? 'Switched to shared daily mode.'
+                                  : 'Offline mode active.')
+                              : 'Personal Gemini API key saved on this device.',
                         );
                       },
                     ),
@@ -448,9 +470,9 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 40;
-    final bottomPadding = keyboardOpen
-        ? 8.0
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+    final bottomPadding = keyboardInset > 0
+        ? keyboardInset + 8.0
         : MediaQuery.paddingOf(context).bottom +
             AppConstants.bottomNavHeight +
             20;
@@ -466,10 +488,12 @@ class _AiChatScreenState extends State<AiChatScreen> {
           ),
           child: Column(
             children: [
-              // Sticky Liquid Glass top bar with live quota badge
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
-                child: Row(
+              // Fixed-height sticky Liquid Glass top bar (never shifts on send)
+              SizedBox(
+                height: 58,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 12, 6),
+                  child: Row(
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(11),
@@ -591,6 +615,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                       ),
                     ),
                   ],
+                ),
                 ),
               ),
               // Subject pills
@@ -755,12 +780,15 @@ class _AiChatScreenState extends State<AiChatScreen> {
                             (!_sending && _followUps.isNotEmpty ? 1 : 0);
 
                         return ListView.builder(
+                          key: const PageStorageKey('ai_chat_scroll'),
                           controller: _scrollController,
-                          physics: const BouncingScrollPhysics(),
+                          physics: const ClampingScrollPhysics(),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
                           padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
                           itemCount: totalItems,
                           itemBuilder: (context, index) {
-                            // Streaming / typing indicator bubble
+                            // Streaming / typing indicator bubble (isolated rebuild!)
                             if (_sending && index == messages.length) {
                               return Align(
                                 alignment: Alignment.centerLeft,
@@ -784,8 +812,11 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                       color: context.glass.cardBorder,
                                     ),
                                   ),
-                                  child: _streamingText.isEmpty
-                                      ? Row(
+                                  child: ValueListenableBuilder<String>(
+                                    valueListenable: _streamingTextNotifier,
+                                    builder: (context, streamedText, _) {
+                                      if (streamedText.isEmpty) {
+                                        return Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             const SizedBox(
@@ -802,11 +833,14 @@ class _AiChatScreenState extends State<AiChatScreen> {
                                                   context.textStyles.bodySmall,
                                             ),
                                           ],
-                                        )
-                                      : _FormattedMessageText(
-                                          text: '$_streamingText ▌',
-                                          color: context.colors.onSurface,
-                                        ),
+                                        );
+                                      }
+                                      return _FormattedMessageText(
+                                        text: '$streamedText ▌',
+                                        color: context.colors.onSurface,
+                                      );
+                                    },
+                                  ),
                                 ),
                               );
                             }

@@ -28,7 +28,7 @@ class UpcomingTestsSection extends StatelessWidget {
         icon: CupertinoIcons.doc_checkmark,
         title: 'No upcoming tests scheduled',
         subtitle:
-            'Published tests in your Firestore `tests` collection will appear here automatically.',
+            'New tests will appear here as soon as they are published.',
         actionLabel: 'Open Tests',
         onAction: onViewAll,
       );
@@ -321,7 +321,7 @@ class RecommendedResourcesSection extends StatelessWidget {
         icon: CupertinoIcons.layers_alt,
         title: 'Curated resources coming soon',
         subtitle:
-            'Add documents to the Firestore `resources` collection to surface recommendations here.',
+            'Curated study guides and videos will appear here soon.',
       );
     }
 
