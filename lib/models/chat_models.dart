@@ -20,6 +20,10 @@ class ChatMessage {
     required this.createdAt,
     this.isPending = false,
     this.isFailed = false,
+    this.isDeleted = false,
+    this.deletedBy,
+    this.deletedAt,
+    this.deletedFor = const [],
   });
 
   final String id;
@@ -30,13 +34,44 @@ class ChatMessage {
   final DateTime createdAt;
   final bool isPending;
   final bool isFailed;
+  final bool isDeleted;
+  final String? deletedBy;
+  final DateTime? deletedAt;
+  final List<String> deletedFor;
 
   bool isMine(String currentUid) => senderId == currentUid;
+  bool isHiddenFor(String currentUid) => deletedFor.contains(currentUid);
+
+  ChatMessage copyWith({
+    bool? isPending,
+    bool? isFailed,
+    bool? isDeleted,
+    String? deletedBy,
+    DateTime? deletedAt,
+    List<String>? deletedFor,
+    String? text,
+  }) {
+    return ChatMessage(
+      id: id,
+      senderId: senderId,
+      senderName: senderName,
+      senderGrade: senderGrade,
+      text: text ?? this.text,
+      createdAt: createdAt,
+      isPending: isPending ?? this.isPending,
+      isFailed: isFailed ?? this.isFailed,
+      isDeleted: isDeleted ?? this.isDeleted,
+      deletedBy: deletedBy ?? this.deletedBy,
+      deletedAt: deletedAt ?? this.deletedAt,
+      deletedFor: deletedFor ?? this.deletedFor,
+    );
+  }
 
   factory ChatMessage.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc,
   ) {
     final data = doc.data() ?? const <String, dynamic>{};
+    final rawDeletedFor = data['deletedFor'];
     return ChatMessage(
       id: doc.id,
       senderId: (data['senderId'] as String?) ?? '',
@@ -45,6 +80,13 @@ class ChatMessage {
       text: (data['text'] as String?) ?? '',
       createdAt: _parseChatDate(data['createdAt']),
       isPending: doc.metadata.hasPendingWrites,
+      isDeleted: (data['isDeleted'] as bool?) ?? false,
+      deletedBy: data['deletedBy'] as String?,
+      deletedAt:
+          data['deletedAt'] == null ? null : _parseChatDate(data['deletedAt']),
+      deletedFor: rawDeletedFor is List
+          ? rawDeletedFor.map((e) => e.toString()).toList()
+          : const [],
     );
   }
 }

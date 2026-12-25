@@ -53,13 +53,18 @@ rules_version = '2';
 //   - lastMessageAt: timestamp (required, must equal request.time)
 //
 // Subcollection: chats/{chatId}/messages/{messageId}
-// Document ID: Auto-generated message ID (immutable messages; sender may delete own)
+// Document ID: Auto-generated message ID (sender may soft-delete for everyone or hard-delete;
+//              participants may toggle only their own UID in deletedFor)
 // Fields:
-//   - senderId: string (required, must equal request.auth.uid)
-//   - senderName: string (required, 1..120 chars)
-//   - senderGrade: string (required, 0..60 chars)
-//   - text: string (required, 1..2000 chars)
-//   - createdAt: timestamp (required, must equal request.time)
+//   - senderId: string (required, immutable, must equal request.auth.uid on create)
+//   - senderName: string (required, immutable, 1..120 chars)
+//   - senderGrade: string (required, immutable, 0..60 chars)
+//   - text: string (required, 1..2000 chars on create; '' when soft-deleted for everyone)
+//   - createdAt: timestamp (required, immutable, must equal request.time on create)
+//   - isDeleted: bool (optional, false on create; true when soft-deleted for everyone)
+//   - deletedBy: string (optional, set to request.auth.uid on delete for everyone)
+//   - deletedAt: timestamp (optional, set to request.time on delete for everyone)
+//   - deletedFor: list<string> (optional, [] on create; <= 200 unique UIDs, self add/remove only)
 //
 // Collection: groupChats/{roomId}
 // Document ID: Global community room ('main') or admin-managed room ID
@@ -70,13 +75,18 @@ rules_version = '2';
 //   - lastMessageAt: timestamp (required, must equal request.time)
 //
 // Subcollection: groupChats/{roomId}/messages/{messageId}
-// Document ID: Auto-generated message ID (immutable messages; sender or admin may delete)
+// Document ID: Auto-generated message ID (sender/admin may soft-delete for everyone or hard-delete;
+//              authenticated users may toggle only their own UID in deletedFor)
 // Fields:
-//   - senderId: string (required, must equal request.auth.uid)
-//   - senderName: string (required, 1..120 chars)
-//   - senderGrade: string (required, 0..60 chars)
-//   - text: string (required, 1..2000 chars)
-//   - createdAt: timestamp (required, must equal request.time)
+//   - senderId: string (required, immutable, must equal request.auth.uid on create)
+//   - senderName: string (required, immutable, 1..120 chars)
+//   - senderGrade: string (required, immutable, 0..60 chars)
+//   - text: string (required, 1..2000 chars on create; '' when soft-deleted for everyone)
+//   - createdAt: timestamp (required, immutable, must equal request.time on create)
+//   - isDeleted: bool (optional, false on create; true when soft-deleted for everyone)
+//   - deletedBy: string (optional, set to request.auth.uid on delete for everyone)
+//   - deletedAt: timestamp (optional, set to request.time on delete for everyone)
+//   - deletedFor: list<string> (optional, [] on create; <= 200 unique UIDs, self add/remove only)
 //
 // Subcollection: users/{uid}/progress/{subjectId}
 // Document ID: Subject identifier (matches `subjectId` field)
@@ -106,15 +116,9 @@ rules_version = '2';
 //   - timestamp: timestamp (required, must equal request.time)
 //
 // Subcollection: users/{uid}/testAttempts/{attemptId}
-// Document ID: Auto-generated attempt ID (immutable record)
-// Fields:
-//   - testId: string (required, 1..128 chars)
-//   - title: string (required, 1..200 chars)
-//   - subjectId: string (required, 1..100 chars)
-//   - correctAnswers: int (required, 0 <= value <= totalQuestions)
-//   - totalQuestions: int (required, 0 <= value <= 500)
-//   - durationSeconds: int (required, 0 <= value <= 86400)
-//   - completedAt: timestamp (required, must equal request.time)
+// Document ID: Backend-generated attempt ID (Admin SDK Cloud Functions ONLY write;
+//              client create/update/delete denied to prevent forged scores or replays)
+// Read: owner or verified admin only
 //
 // Subcollection: users/{uid}/aiChats/{messageId}
 // Document ID: Auto-generated message ID (immutable messages, owner may delete to clear history)
@@ -204,6 +208,31 @@ rules_version = '2';
 //   - order: int (optional, 0..500)
 //   - totalChapters: int (optional, 1..200)
 //   - focusAreas: list (optional, <= 50 items)
+//
+// Subcollection: subjects/{subjectId}/tests/{testId}
+// Read: authenticated users | Write: verified admin custom claim only
+// Strictly forbids questions, correctIndex, answerKeys, and explanation fields.
+// Fields:
+//   - title: string (required, 1..200 chars)
+//   - subjectId: string (required, 1..100 chars, must equal path {subjectId})
+//   - description: string (optional, 0..2000 chars)
+//   - durationMinutes: int (required, 1..360)
+//   - totalMarks: int (required, 1..1000)
+//   - questionCount: int (required, 1..500)
+//   - scheduledAt: timestamp (required)
+//   - difficulty: string (required, 1..50 chars)
+//   - isActive: bool (required)
+//
+// Subcollection: subjects/{subjectId}/tests/{testId}/questions/{questionId}
+// Read: authenticated users | Write: verified admin custom claim only
+// Sanitized questions ONLY; strictly forbids correctIndex and explanation.
+// Fields:
+//   - prompt: string (required, 1..1000 chars)
+//   - options: list<string> (required, 2..6 items, each 1..500 chars)
+//   - order: int (optional, 0..500)
+//
+// Subcollection: subjects/{subjectId}/tests/{testId}/answerKeys/{questionId}
+// Read/Write: DENIED for all clients (Cloud Function Admin SDK ONLY)
 //
 // ===============================================================
 
@@ -447,16 +476,110 @@ service cloud.firestore {
     }
 
     function isValidChatMessage(data) {
-      let fields = ['senderId', 'senderName', 'senderGrade', 'text', 'createdAt'];
-      return hasRequiredFields(data, fields) &&
-             hasOnlyAllowedFields(data, fields) &&
+      let required = ['senderId', 'senderName', 'senderGrade', 'text', 'createdAt'];
+      let allowed = [
+        'senderId',
+        'senderName',
+        'senderGrade',
+        'text',
+        'createdAt',
+        'isDeleted',
+        'deletedFor'
+      ];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
              data.senderId is string &&
              data.senderId == request.auth.uid &&
              isValidStringRange(data.senderName, 1, 120) &&
              isValidStringRange(data.senderGrade, 0, 60) &&
              isValidStringRange(data.text, 1, 2000) &&
              data.createdAt is timestamp &&
-             data.createdAt == request.time;
+             data.createdAt == request.time &&
+             (!('isDeleted' in data) || (data.isDeleted is bool && data.isDeleted == false)) &&
+             (!('deletedFor' in data) || (data.deletedFor is list && data.deletedFor.size() == 0));
+    }
+
+    // Verify a deletedFor update only adds or removes the caller's own UID.
+    function isValidDeletedForDelta(newList, oldList) {
+      return newList is list &&
+             oldList is list &&
+             newList.size() <= 200 &&
+             newList.toSet().size() == newList.size() &&
+             newList.toSet().difference(oldList.toSet()).hasOnly([request.auth.uid]) &&
+             oldList.toSet().difference(newList.toSet()).hasOnly([request.auth.uid]);
+    }
+
+    // Case A ("Delete for everyone"): caller authorization is checked in the match rule.
+    function isValidChatMessageDeleteForEveryone(newData, oldData) {
+      let required = [
+        'senderId',
+        'senderName',
+        'senderGrade',
+        'text',
+        'createdAt',
+        'isDeleted',
+        'deletedBy',
+        'deletedAt'
+      ];
+      let allowed = [
+        'senderId',
+        'senderName',
+        'senderGrade',
+        'text',
+        'createdAt',
+        'isDeleted',
+        'deletedBy',
+        'deletedAt',
+        'deletedFor'
+      ];
+      return hasRequiredFields(newData, required) &&
+             hasOnlyAllowedFields(newData, allowed) &&
+             newData.diff(oldData).affectedKeys().hasOnly([
+               'isDeleted',
+               'deletedBy',
+               'deletedAt',
+               'text'
+             ]) &&
+             (!('isDeleted' in oldData) || oldData.isDeleted == false) &&
+             newData.isDeleted is bool &&
+             newData.isDeleted == true &&
+             newData.deletedBy is string &&
+             newData.deletedBy == request.auth.uid &&
+             newData.deletedAt is timestamp &&
+             newData.deletedAt == request.time &&
+             newData.text is string &&
+             newData.text == '' &&
+             areImmutableFieldsUnchanged([
+               'senderId',
+               'senderName',
+               'senderGrade',
+               'createdAt',
+               'deletedFor'
+             ]);
+    }
+
+    // Case B ("Delete for me" / Undo): only deletedFor may change, by at most [request.auth.uid].
+    function isValidChatMessageDeleteForMe(newData, oldData) {
+      let allowed = [
+        'senderId',
+        'senderName',
+        'senderGrade',
+        'text',
+        'createdAt',
+        'isDeleted',
+        'deletedBy',
+        'deletedAt',
+        'deletedFor'
+      ];
+      return hasOnlyAllowedFields(newData, allowed) &&
+             newData.diff(oldData).affectedKeys().hasOnly(['deletedFor']) &&
+             'deletedFor' in newData &&
+             (
+               (!('deletedFor' in oldData) &&
+                isValidDeletedForDelta(newData.deletedFor, [])) ||
+               ('deletedFor' in oldData &&
+                isValidDeletedForDelta(newData.deletedFor, oldData.deletedFor))
+             );
     }
 
     function isValidGroupChat(data) {
@@ -514,30 +637,6 @@ service cloud.firestore {
              isValidNullableString(data, 'subjectId', 1, 100) &&
              data.timestamp is timestamp &&
              data.timestamp == request.time;
-    }
-
-    function isValidTestAttempt(data) {
-      let fields = [
-        'testId',
-        'title',
-        'subjectId',
-        'correctAnswers',
-        'totalQuestions',
-        'durationSeconds',
-        'completedAt'
-      ];
-      return hasRequiredFields(data, fields) &&
-             hasOnlyAllowedFields(data, fields) &&
-             isValidStringRange(data.testId, 1, 128) &&
-             isValidStringRange(data.title, 1, 200) &&
-             isValidSubjectId(data.subjectId) &&
-             isValidIntRange(data.totalQuestions, 0, 500) &&
-             data.correctAnswers is int &&
-             data.correctAnswers >= 0 &&
-             data.correctAnswers <= data.totalQuestions &&
-             isValidIntRange(data.durationSeconds, 0, 86400) &&
-             data.completedAt is timestamp &&
-             data.completedAt == request.time;
     }
 
     function isValidAiChatMessage(data) {
@@ -754,6 +853,62 @@ service cloud.firestore {
                (data.focusAreas.size() == 0 || data.focusAreas[0] is string)));
     }
 
+    // Strictly excludes questions, correctIndex, answerKeys, and explanation.
+    function isValidSubjectTest(data, subjectId) {
+      let required = [
+        'title',
+        'subjectId',
+        'durationMinutes',
+        'totalMarks',
+        'questionCount',
+        'scheduledAt',
+        'difficulty',
+        'isActive'
+      ];
+      let allowed = [
+        'title',
+        'subjectId',
+        'description',
+        'durationMinutes',
+        'totalMarks',
+        'questionCount',
+        'scheduledAt',
+        'difficulty',
+        'isActive'
+      ];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             isValidStringRange(data.title, 1, 200) &&
+             isValidSubjectId(data.subjectId) &&
+             data.subjectId == subjectId &&
+             isValidOptionalString(data, 'description', 0, 2000) &&
+             isValidIntRange(data.durationMinutes, 1, 360) &&
+             isValidIntRange(data.totalMarks, 1, 1000) &&
+             isValidIntRange(data.questionCount, 1, 500) &&
+             data.scheduledAt is timestamp &&
+             isValidStringRange(data.difficulty, 1, 50) &&
+             data.isActive is bool;
+    }
+
+    // Sanitized question ONLY; strictly forbids correctIndex and explanation.
+    function isValidSanitizedQuestion(data) {
+      let required = ['prompt', 'options'];
+      let allowed = ['prompt', 'options', 'order'];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             isValidStringRange(data.prompt, 1, 1000) &&
+             data.options is list &&
+             data.options.size() >= 2 &&
+             data.options.size() <= 6 &&
+             isValidStringRange(data.options[0], 1, 500) &&
+             isValidStringRange(data.options[1], 1, 500) &&
+             (data.options.size() < 3 || isValidStringRange(data.options[2], 1, 500)) &&
+             (data.options.size() < 4 || isValidStringRange(data.options[3], 1, 500)) &&
+             (data.options.size() < 5 || isValidStringRange(data.options[4], 1, 500)) &&
+             (data.options.size() < 6 || isValidStringRange(data.options[5], 1, 500)) &&
+             (!('order' in data) || isValidIntRange(data.order, 0, 500));
+    }
+
     // ===============================================================
     // User Profiles & Private Student Subcollections
     // ===============================================================
@@ -849,12 +1004,11 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // Immutable completed test attempt records.
+      // Backend-evaluated test attempt records (Cloud Function Admin SDK ONLY).
+      // Client writes are denied so users cannot forge scores, accuracy, or points.
       match /testAttempts/{attemptId} {
         allow read: if isOwner(uid) || isAdmin();
-        allow create: if isOwner(uid) &&
-                         isValidTestAttempt(request.resource.data);
-        allow update, delete: if false;
+        allow create, update, delete: if false;
       }
 
       // AI study assistant conversation history (owner may delete to clear history).
@@ -953,7 +1107,11 @@ service cloud.firestore {
         allow read: if isChatParticipant(chatId);
         allow create: if isChatParticipant(chatId) &&
                          isValidChatMessage(request.resource.data);
-        allow update: if false;
+        allow update: if isChatParticipant(chatId) && (
+          (resource.data.senderId == request.auth.uid &&
+           isValidChatMessageDeleteForEveryone(request.resource.data, resource.data)) ||
+          isValidChatMessageDeleteForMe(request.resource.data, resource.data)
+        );
         allow delete: if isChatParticipant(chatId) &&
                          resource.data.senderId == request.auth.uid;
       }
@@ -976,7 +1134,11 @@ service cloud.firestore {
                           isAdmin() ||
                           exists(/databases/$(database)/documents/groupChats/$(roomId))) &&
                          isValidChatMessage(request.resource.data);
-        allow update: if false;
+        allow update: if isAuthenticated() && (
+          ((resource.data.senderId == request.auth.uid || isAdmin()) &&
+           isValidChatMessageDeleteForEveryone(request.resource.data, resource.data)) ||
+          isValidChatMessageDeleteForMe(request.resource.data, resource.data)
+        );
         allow delete: if (isAuthenticated() && resource.data.senderId == request.auth.uid) ||
                          isAdmin();
       }
@@ -1008,6 +1170,25 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow create, update: if isAdmin() && isValidSubject(request.resource.data, subjectId);
       allow delete: if isAdmin();
+
+      // Backend-evaluated test metadata (no questions, correctIndex, answerKeys, or explanation).
+      match /tests/{testId} {
+        allow read: if isAuthenticated();
+        allow create, update: if isAdmin() && isValidSubjectTest(request.resource.data, subjectId);
+        allow delete: if isAdmin();
+
+        // Sanitized questions ONLY (no correctIndex or explanation).
+        match /questions/{questionId} {
+          allow read: if isAuthenticated();
+          allow create, update: if isAdmin() && isValidSanitizedQuestion(request.resource.data);
+          allow delete: if isAdmin();
+        }
+
+        // Answer keys & explanations: Cloud Function Admin SDK ONLY.
+        match /answerKeys/{questionId} {
+          allow read, write: if false;
+        }
+      }
     }
 
     // ===============================================================

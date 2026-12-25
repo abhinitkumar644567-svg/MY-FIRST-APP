@@ -6,12 +6,17 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_subjects.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_notifier.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../models/study_models.dart';
-import '../../../services/firestore_service.dart';
+import '../../../services/auth_service.dart';
+import '../../../services/test_backend_service.dart';
 
-/// Interactive test runner that records results directly into Firestore.
+/// Thin backend-only test runner:
+/// - Fetches sanitized questions (no answer keys or explanations in APK).
+/// - Submits `{ attemptId, subjectId, testId, responses }` to the backend.
+/// - Displays only the server-verified result summary.
 class TestDetailScreen extends StatefulWidget {
   const TestDetailScreen({
     super.key,
@@ -27,64 +32,111 @@ class TestDetailScreen extends StatefulWidget {
 }
 
 class _TestDetailScreenState extends State<TestDetailScreen> {
-  final Map<int, int> _selectedAnswers = {};
+  final _backend = TestBackendService();
+  final Map<String, int> _selectedAnswers = {};
+
+  StartedTestSession? _session;
+  TestAttemptResult? _result;
   Timer? _timer;
   int _elapsedSeconds = 0;
-  bool _started = false;
-  bool _submitted = false;
-  bool _saving = false;
-  int _correctCount = 0;
+  bool _starting = false;
+  bool _submitting = false;
 
   @override
   void dispose() {
     _timer?.cancel();
+    _backend.dispose();
     super.dispose();
   }
 
-  void _startTest() {
-    setState(() {
-      _started = true;
-      _elapsedSeconds = 0;
-    });
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+  Future<void> _startTest() async {
+    if (_starting || _session != null) return;
+    setState(() => _starting = true);
+    try {
+      final token = await context.read<AuthService>().getIdToken();
+      final session = await _backend.startAttempt(
+        subjectId: widget.test.subjectId,
+        testId: widget.test.id,
+        idToken: token,
+      );
       if (!mounted) return;
-      setState(() => _elapsedSeconds++);
-      if (_elapsedSeconds >= widget.test.durationMinutes * 60) {
-        _submitTest();
+      setState(() {
+        _session = session;
+        _elapsedSeconds = 0;
+      });
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        setState(() => _elapsedSeconds++);
+        if (_elapsedSeconds >= session.durationMinutes * 60) {
+          unawaited(_submitTest());
+        }
+      });
+    } on TestBackendException catch (e) {
+      if (mounted) {
+        AppNotifier.showOnce(
+          context,
+          key: 'test_start_error',
+          isError: true,
+          message: e.message,
+        );
       }
-    });
+    } catch (e) {
+      if (mounted) {
+        AppNotifier.showOnce(
+          context,
+          key: 'test_start_error',
+          isError: true,
+          message: AppNotifier.sanitizeErrorMessage(
+            e,
+            fallback: 'Could not start this test right now.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
   }
 
   Future<void> _submitTest() async {
-    if (_submitted || _saving) return;
+    final session = _session;
+    if (session == null || _result != null || _submitting) return;
     _timer?.cancel();
-    var correct = 0;
-    for (var i = 0; i < widget.test.questions.length; i++) {
-      if (_selectedAnswers[i] == widget.test.questions[i].correctIndex) {
-        correct++;
-      }
-    }
-
-    setState(() {
-      _saving = true;
-      _correctCount = correct;
-    });
+    setState(() => _submitting = true);
 
     try {
-      await context.read<FirestoreService>().saveTestAttempt(
-            uid: widget.uid,
-            test: widget.test,
-            correctAnswers: correct,
-            totalQuestions: widget.test.questions.length,
-            durationSeconds: _elapsedSeconds,
-          );
-    } finally {
+      final token = await context.read<AuthService>().getIdToken();
+      final result = await _backend.submitAttempt(
+        attemptId: session.attemptId,
+        subjectId: session.subjectId,
+        testId: session.testId,
+        responses: Map<String, int>.from(_selectedAnswers),
+        idToken: token,
+      );
+      if (!mounted) return;
+      setState(() => _result = result);
+    } on TestBackendException catch (e) {
       if (mounted) {
-        setState(() {
-          _saving = false;
-          _submitted = true;
-        });
+        AppNotifier.showOnce(
+          context,
+          key: 'test_submit_error',
+          isError: true,
+          message: e.message,
+        );
       }
+    } catch (e) {
+      if (mounted) {
+        AppNotifier.showOnce(
+          context,
+          key: 'test_submit_error',
+          isError: true,
+          message: AppNotifier.sanitizeErrorMessage(
+            e,
+            fallback: 'Could not submit your answers right now.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
@@ -97,8 +149,8 @@ class _TestDetailScreenState extends State<TestDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final subject = AppSubjects.byId(widget.test.subjectId);
-    final remaining =
-        (widget.test.durationMinutes * 60 - _elapsedSeconds).clamp(0, 99999);
+    final durationMins = _session?.durationMinutes ?? widget.test.durationMinutes;
+    final remaining = (durationMins * 60 - _elapsedSeconds).clamp(0, 99999);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -122,7 +174,7 @@ class _TestDetailScreenState extends State<TestDetailScreen> {
                         style: context.textStyles.titleMedium,
                       ),
                     ),
-                    if (_started && !_submitted)
+                    if (_session != null && _result == null)
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
@@ -147,10 +199,10 @@ class _TestDetailScreenState extends State<TestDetailScreen> {
                 ),
               ),
               Expanded(
-                child: _submitted
-                    ? _buildResultView(context)
-                    : _started
-                        ? _buildQuestionsView(context)
+                child: _result != null
+                    ? _buildResultView(context, _result!)
+                    : _session != null
+                        ? _buildQuestionsView(context, _session!)
                         : _buildOverviewView(context, subject),
               ),
             ],
@@ -161,7 +213,6 @@ class _TestDetailScreenState extends State<TestDetailScreen> {
   }
 
   Widget _buildOverviewView(BuildContext context, SubjectDefinition subject) {
-    final hasQuestions = widget.test.questions.isNotEmpty;
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -193,7 +244,7 @@ class _TestDetailScreenState extends State<TestDetailScreen> {
               Text(
                 widget.test.description.isNotEmpty
                     ? widget.test.description
-                    : 'Timed assessment synchronized with Cloud Firestore.',
+                    : 'Timed assessment ready when you are.',
                 style: context.textStyles.bodyMedium,
               ),
               const SizedBox(height: 18),
@@ -211,7 +262,9 @@ class _TestDetailScreenState extends State<TestDetailScreen> {
                   const SizedBox(width: 10),
                   _StatTile(
                     label: 'Questions',
-                    value: '${widget.test.questions.length}',
+                    value: widget.test.questionCount > 0
+                        ? '${widget.test.questionCount}'
+                        : '—',
                   ),
                 ],
               ),
@@ -219,12 +272,12 @@ class _TestDetailScreenState extends State<TestDetailScreen> {
           ),
         ),
         const SizedBox(height: 22),
-        if (!hasQuestions)
+        if (!widget.test.isActive)
           ElevatedSurfaceCard(
             borderRadius: 20,
             padding: const EdgeInsets.all(16),
             child: Text(
-              'Questions have not been uploaded to this Firestore test document yet.',
+              'This assessment is currently closed.',
               style: context.textStyles.bodyMedium,
             ),
           )
@@ -232,20 +285,24 @@ class _TestDetailScreenState extends State<TestDetailScreen> {
           PrimaryButton(
             label: 'Start Test',
             icon: CupertinoIcons.play_fill,
-            onPressed: _startTest,
+            isLoading: _starting,
+            onPressed: _starting ? null : _startTest,
           ),
       ],
     );
   }
 
-  Widget _buildQuestionsView(BuildContext context) {
-    final questions = widget.test.questions;
+  Widget _buildQuestionsView(
+    BuildContext context,
+    StartedTestSession session,
+  ) {
+    final questions = session.questions;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
       children: [
         ...List.generate(questions.length, (qIndex) {
           final q = questions[qIndex];
-          final selected = _selectedAnswers[qIndex];
+          final selected = _selectedAnswers[q.id];
           return Padding(
             padding: const EdgeInsets.only(bottom: 14),
             child: ElevatedSurfaceCard(
@@ -270,8 +327,10 @@ class _TestDetailScreenState extends State<TestDetailScreen> {
                       padding: const EdgeInsets.only(bottom: 8),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(14),
-                        onTap: () =>
-                            setState(() => _selectedAnswers[qIndex] = oIndex),
+                        onTap: _submitting
+                            ? null
+                            : () =>
+                                setState(() => _selectedAnswers[q.id] = oIndex),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 160),
                           padding: const EdgeInsets.symmetric(
@@ -327,16 +386,15 @@ class _TestDetailScreenState extends State<TestDetailScreen> {
         const SizedBox(height: 8),
         PrimaryButton(
           label: 'Submit Test',
-          isLoading: _saving,
-          onPressed: _submitTest,
+          isLoading: _submitting,
+          onPressed: _submitting ? null : _submitTest,
         ),
       ],
     );
   }
 
-  Widget _buildResultView(BuildContext context) {
-    final total = widget.test.questions.length;
-    final pct = total == 0 ? 0 : ((_correctCount / total) * 100).round();
+  Widget _buildResultView(BuildContext context, TestAttemptResult result) {
+    final pct = result.accuracyPercent.round();
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -351,10 +409,10 @@ class _TestDetailScreenState extends State<TestDetailScreen> {
                 color: context.glass.success,
               ),
               const SizedBox(height: 14),
-              Text('Attempt Saved', style: context.textStyles.headlineMedium),
+              Text('Result Ready', style: context.textStyles.headlineMedium),
               const SizedBox(height: 6),
               Text(
-                'Your result has been saved to Cloud Firestore.',
+                'Your responses have been evaluated and saved.',
                 style: context.textStyles.bodySmall,
               ),
               const SizedBox(height: 22),
@@ -366,9 +424,19 @@ class _TestDetailScreenState extends State<TestDetailScreen> {
                 ),
               ),
               Text(
-                '$_correctCount of $total correct · ${_formatClock(_elapsedSeconds)}',
+                '${result.correctAnswers} of ${result.totalQuestions} correct · ${_formatClock(result.durationSeconds)}',
                 style: context.textStyles.bodyMedium,
               ),
+              if (result.pointsAwarded > 0) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '+${result.pointsAwarded} points earned',
+                  style: context.textStyles.labelMedium?.copyWith(
+                    color: context.glass.success,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ],
           ),
         ),

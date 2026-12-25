@@ -21,6 +21,7 @@ abstract final class AppConstants {
   static const String pointEventsSubcollection = 'pointEvents';
   static const String leaderboardCollection = 'leaderboard';
   static const String testsCollection = 'tests';
+  static const String questionsSubcollection = 'questions';
   static const String announcementsCollection = 'announcements';
   static const String resourcesCollection = 'resources';
   static const String subjectsCollection = 'subjects';
@@ -48,9 +49,11 @@ abstract final class AppConstants {
     defaultValue: defaultDailyAiQuota,
   );
 
-  // Optional external AI endpoint / Gemini key passed via --dart-define
-  // (Never commit real keys to source control; prefer NTPS_AI_ENDPOINT proxy!)
+  // Optional external AI endpoint / Gemini key & backend test evaluator base URL
+  // passed via --dart-define (never commit secrets or answer keys to APK!).
   static const String aiEndpoint = String.fromEnvironment('NTPS_AI_ENDPOINT');
+  static const String testBackendEndpoint =
+      String.fromEnvironment('NTPS_TEST_ENDPOINT');
   static const String geminiApiKeyEnv = String.fromEnvironment('GEMINI_API_KEY');
 
   // Remote version.json manifest URL updated by GitHub Actions on commit/release

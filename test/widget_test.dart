@@ -13,6 +13,7 @@ import 'package:ntps_study_hub/features/home/widgets/welcome_banner.dart';
 import 'package:ntps_study_hub/core/constants/app_avatars.dart';
 import 'package:ntps_study_hub/models/ai_quota.dart';
 import 'package:ntps_study_hub/models/app_update_info.dart';
+import 'package:ntps_study_hub/models/chat_models.dart';
 import 'package:ntps_study_hub/models/math_quiz_models.dart';
 import 'package:ntps_study_hub/models/study_models.dart';
 import 'package:ntps_study_hub/models/user_profile.dart';
@@ -607,5 +608,66 @@ void main() {
       ),
       isTrue,
     );
+  });
+
+  test('Backend test DTOs omit answer keys and parse verified results', () {
+    final session = StartedTestSession.fromJson({
+      'attemptId': 'att_123',
+      'testId': 'phy_01',
+      'subjectId': 'physics',
+      'title': 'Optics Quiz',
+      'durationMinutes': 20,
+      'totalQuestions': 1,
+      'questions': [
+        {
+          'id': 'q1',
+          'prompt': 'SI unit of power?',
+          'options': ['Watt', 'Joule', 'Newton', 'Volt'],
+          'correctIndex': 0, // ignored even if accidentally present
+          'explanation': 'Power = Work / Time',
+        },
+      ],
+    });
+    expect(session.attemptId, 'att_123');
+    expect(session.questions.single.id, 'q1');
+    expect(session.questions.single.options.length, 4);
+
+    final result = TestAttemptResult.fromJson({
+      'attemptId': 'att_123',
+      'testId': 'phy_01',
+      'title': 'Optics Quiz',
+      'correctAnswers': 1,
+      'totalQuestions': 1,
+      'accuracy': 100.0,
+      'pointsAwarded': 5,
+      'durationSeconds': 42,
+    });
+    expect(result.accuracyPercent, 100.0);
+    expect(result.pointsAwarded, 5);
+  });
+
+  test('ChatMessage soft-delete tracks Delete for Me and Delete for Everyone',
+      () {
+    final msg = ChatMessage(
+      id: 'm1',
+      senderId: 'u1',
+      senderName: 'Aarav',
+      text: 'Hello',
+      createdAt: DateTime(2026, 12, 25),
+    );
+    expect(msg.isDeleted, isFalse);
+    expect(msg.isHiddenFor('u1'), isFalse);
+
+    final hidden = msg.copyWith(deletedFor: ['u1']);
+    expect(hidden.isHiddenFor('u1'), isTrue);
+    expect(hidden.isHiddenFor('u2'), isFalse);
+
+    final deletedAll = msg.copyWith(
+      isDeleted: true,
+      deletedBy: 'u1',
+      text: '',
+    );
+    expect(deletedAll.isDeleted, isTrue);
+    expect(deletedAll.text, isEmpty);
   });
 }

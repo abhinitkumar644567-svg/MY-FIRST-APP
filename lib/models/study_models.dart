@@ -75,34 +75,110 @@ class StudyNote {
   }
 }
 
-/// Single MCQ item inside an [OnlineTest].
+/// Sanitized MCQ item served by the backend during an active attempt.
+/// Strictly omits `correctIndex`, answer keys, and explanations from the client.
 class TestQuestion {
   const TestQuestion({
+    required this.id,
     required this.prompt,
     required this.options,
-    required this.correctIndex,
-    this.explanation,
   });
 
+  final String id;
   final String prompt;
   final List<String> options;
-  final int correctIndex;
-  final String? explanation;
 
-  factory TestQuestion.fromMap(Map<String, dynamic> map) {
+  factory TestQuestion.fromMap(Map<String, dynamic> map, {String? id}) {
     final rawOptions = map['options'];
     return TestQuestion(
+      id: id ?? (map['id'] as String?) ?? '',
       prompt: (map['prompt'] as String?) ?? '',
       options: rawOptions is List
           ? rawOptions.map((e) => e.toString()).toList()
           : const [],
-      correctIndex: (map['correctIndex'] as num?)?.toInt() ?? 0,
-      explanation: map['explanation'] as String?,
     );
   }
 }
 
-/// Test metadata & questions read from `tests/{testId}`.
+/// Active server-tracked test session returned by `startTestAttempt`.
+class StartedTestSession {
+  const StartedTestSession({
+    required this.attemptId,
+    required this.testId,
+    required this.subjectId,
+    required this.title,
+    required this.durationMinutes,
+    required this.totalQuestions,
+    required this.questions,
+  });
+
+  final String attemptId;
+  final String testId;
+  final String subjectId;
+  final String title;
+  final int durationMinutes;
+  final int totalQuestions;
+  final List<TestQuestion> questions;
+
+  factory StartedTestSession.fromJson(Map<String, dynamic> json) {
+    final rawQuestions = json['questions'];
+    final questions = rawQuestions is List
+        ? rawQuestions
+            .whereType<Map<String, dynamic>>()
+            .map(TestQuestion.fromMap)
+            .toList()
+        : const <TestQuestion>[];
+    return StartedTestSession(
+      attemptId: (json['attemptId'] as String?) ?? '',
+      testId: (json['testId'] as String?) ?? '',
+      subjectId: (json['subjectId'] as String?) ?? '',
+      title: (json['title'] as String?) ?? 'Assessment',
+      durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 30,
+      totalQuestions:
+          (json['totalQuestions'] as num?)?.toInt() ?? questions.length,
+      questions: questions,
+    );
+  }
+}
+
+/// Verified result summary returned strictly by `submitTestAttempt` backend.
+class TestAttemptResult {
+  const TestAttemptResult({
+    required this.attemptId,
+    required this.testId,
+    required this.title,
+    required this.correctAnswers,
+    required this.totalQuestions,
+    required this.accuracyPercent,
+    required this.pointsAwarded,
+    required this.durationSeconds,
+  });
+
+  final String attemptId;
+  final String testId;
+  final String title;
+  final int correctAnswers;
+  final int totalQuestions;
+  final double accuracyPercent;
+  final int pointsAwarded;
+  final int durationSeconds;
+
+  factory TestAttemptResult.fromJson(Map<String, dynamic> json) {
+    return TestAttemptResult(
+      attemptId: (json['attemptId'] as String?) ?? '',
+      testId: (json['testId'] as String?) ?? '',
+      title: (json['title'] as String?) ?? 'Assessment',
+      correctAnswers: (json['correctAnswers'] as num?)?.toInt() ?? 0,
+      totalQuestions: (json['totalQuestions'] as num?)?.toInt() ?? 0,
+      accuracyPercent: (json['accuracy'] as num?)?.toDouble() ?? 0.0,
+      pointsAwarded: (json['pointsAwarded'] as num?)?.toInt() ?? 0,
+      durationSeconds: (json['durationSeconds'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// Public test metadata read from `subjects/{subjectId}/tests/{testId}`
+/// (or legacy `tests/{testId}`). Never contains answer keys.
 class OnlineTest {
   const OnlineTest({
     required this.id,
@@ -113,7 +189,8 @@ class OnlineTest {
     required this.totalMarks,
     required this.scheduledAt,
     required this.difficulty,
-    this.questions = const [],
+    this.questionCount = 0,
+    this.isActive = true,
   });
 
   final String id;
@@ -124,30 +201,29 @@ class OnlineTest {
   final int totalMarks;
   final DateTime scheduledAt;
   final String difficulty;
-  final List<TestQuestion> questions;
+  final int questionCount;
+  final bool isActive;
 
   bool get isUpcoming => scheduledAt.isAfter(DateTime.now());
 
   factory OnlineTest.fromFirestore(
-    DocumentSnapshot<Map<String, dynamic>> doc,
-  ) {
+    DocumentSnapshot<Map<String, dynamic>> doc, {
+    String? fallbackSubjectId,
+  }) {
     final data = doc.data() ?? const <String, dynamic>{};
     final rawQuestions = data['questions'];
+    final inferredCount = rawQuestions is List ? rawQuestions.length : 0;
     return OnlineTest(
       id: doc.id,
       title: (data['title'] as String?) ?? 'Untitled Test',
-      subjectId: (data['subjectId'] as String?) ?? 'physics',
+      subjectId: (data['subjectId'] as String?) ?? fallbackSubjectId ?? 'physics',
       description: (data['description'] as String?) ?? '',
       durationMinutes: (data['durationMinutes'] as num?)?.toInt() ?? 45,
       totalMarks: (data['totalMarks'] as num?)?.toInt() ?? 100,
       scheduledAt: _dateFromFirestore(data['scheduledAt']),
       difficulty: (data['difficulty'] as String?) ?? 'Standard',
-      questions: rawQuestions is List
-          ? rawQuestions
-              .whereType<Map<String, dynamic>>()
-              .map(TestQuestion.fromMap)
-              .toList()
-          : const [],
+      questionCount: (data['questionCount'] as num?)?.toInt() ?? inferredCount,
+      isActive: (data['isActive'] as bool?) ?? true,
     );
   }
 }
@@ -163,6 +239,9 @@ class TestAttempt {
     required this.totalQuestions,
     required this.durationSeconds,
     required this.completedAt,
+    this.accuracy,
+    this.pointsAwarded,
+    this.status = 'submitted',
   });
 
   final String id;
@@ -173,9 +252,12 @@ class TestAttempt {
   final int totalQuestions;
   final int durationSeconds;
   final DateTime completedAt;
+  final double? accuracy;
+  final int? pointsAwarded;
+  final String status;
 
-  double get scorePercent =>
-      totalQuestions <= 0 ? 0 : (correctAnswers / totalQuestions) * 100;
+  double get scorePercent => accuracy ??
+      (totalQuestions <= 0 ? 0 : (correctAnswers / totalQuestions) * 100);
 
   factory TestAttempt.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc,
@@ -189,7 +271,10 @@ class TestAttempt {
       correctAnswers: (data['correctAnswers'] as num?)?.toInt() ?? 0,
       totalQuestions: (data['totalQuestions'] as num?)?.toInt() ?? 0,
       durationSeconds: (data['durationSeconds'] as num?)?.toInt() ?? 0,
-      completedAt: _dateFromFirestore(data['completedAt']),
+      completedAt: _dateFromFirestore(data['completedAt'] ?? data['submittedAt']),
+      accuracy: (data['accuracy'] as num?)?.toDouble(),
+      pointsAwarded: (data['pointsAwarded'] as num?)?.toInt(),
+      status: (data['status'] as String?) ?? 'submitted',
     );
   }
 }

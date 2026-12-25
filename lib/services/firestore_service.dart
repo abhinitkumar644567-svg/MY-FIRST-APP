@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../core/constants/app_constants.dart';
+import '../core/constants/app_subjects.dart';
 import '../models/ai_quota.dart';
 import '../models/chat_models.dart';
 import '../models/leaderboard_models.dart';
@@ -217,6 +218,8 @@ class FirestoreService {
       'senderGrade': sender.grade ?? 'Student',
       'text': cleanText,
       'createdAt': FieldValue.serverTimestamp(),
+      'isDeleted': false,
+      'deletedFor': const <String>[],
     });
     batch.update(roomRef, {
       'participantNames': {
@@ -244,6 +247,57 @@ class FirestoreService {
         .collection(AppConstants.messagesSubcollection)
         .doc(messageId)
         .delete();
+  }
+
+  /// Soft-hides a direct chat message only for [uid] ("Delete for me").
+  Future<void> deleteDirectMessageForMe({
+    required String chatId,
+    required String messageId,
+    required String uid,
+  }) async {
+    await _db
+        .collection(AppConstants.chatsCollection)
+        .doc(chatId)
+        .collection(AppConstants.messagesSubcollection)
+        .doc(messageId)
+        .update({
+      'deletedFor': FieldValue.arrayUnion([uid]),
+    });
+  }
+
+  /// Restores a message previously hidden by [uid] ("Undo").
+  Future<void> undoDeleteDirectMessageForMe({
+    required String chatId,
+    required String messageId,
+    required String uid,
+  }) async {
+    await _db
+        .collection(AppConstants.chatsCollection)
+        .doc(chatId)
+        .collection(AppConstants.messagesSubcollection)
+        .doc(messageId)
+        .update({
+      'deletedFor': FieldValue.arrayRemove([uid]),
+    });
+  }
+
+  /// Soft-deletes a sender's own direct chat message for everyone.
+  Future<void> deleteDirectMessageForEveryone({
+    required String chatId,
+    required String messageId,
+    required String deletedBy,
+  }) async {
+    await _db
+        .collection(AppConstants.chatsCollection)
+        .doc(chatId)
+        .collection(AppConstants.messagesSubcollection)
+        .doc(messageId)
+        .update({
+      'isDeleted': true,
+      'deletedBy': deletedBy,
+      'deletedAt': FieldValue.serverTimestamp(),
+      'text': '',
+    });
   }
 
   Stream<GroupChatSummary?> streamGroupSummary({
@@ -291,6 +345,8 @@ class FirestoreService {
       'senderGrade': sender.grade ?? 'Student',
       'text': cleanText,
       'createdAt': FieldValue.serverTimestamp(),
+      'isDeleted': false,
+      'deletedFor': const <String>[],
     });
     batch.set(roomRef, {
       'title': 'AARTAV Community',
@@ -311,6 +367,57 @@ class FirestoreService {
         .collection(AppConstants.messagesSubcollection)
         .doc(messageId)
         .delete();
+  }
+
+  /// Soft-hides a group chat message only for [uid] ("Delete for me").
+  Future<void> deleteGroupMessageForMe({
+    required String messageId,
+    required String uid,
+    String roomId = AppConstants.globalGroupRoomId,
+  }) async {
+    await _db
+        .collection(AppConstants.groupChatsCollection)
+        .doc(roomId)
+        .collection(AppConstants.messagesSubcollection)
+        .doc(messageId)
+        .update({
+      'deletedFor': FieldValue.arrayUnion([uid]),
+    });
+  }
+
+  /// Restores a group message previously hidden by [uid] ("Undo").
+  Future<void> undoDeleteGroupMessageForMe({
+    required String messageId,
+    required String uid,
+    String roomId = AppConstants.globalGroupRoomId,
+  }) async {
+    await _db
+        .collection(AppConstants.groupChatsCollection)
+        .doc(roomId)
+        .collection(AppConstants.messagesSubcollection)
+        .doc(messageId)
+        .update({
+      'deletedFor': FieldValue.arrayRemove([uid]),
+    });
+  }
+
+  /// Soft-deletes a sender's own group chat message for everyone.
+  Future<void> deleteGroupMessageForEveryone({
+    required String messageId,
+    required String deletedBy,
+    String roomId = AppConstants.globalGroupRoomId,
+  }) async {
+    await _db
+        .collection(AppConstants.groupChatsCollection)
+        .doc(roomId)
+        .collection(AppConstants.messagesSubcollection)
+        .doc(messageId)
+        .update({
+      'isDeleted': true,
+      'deletedBy': deletedBy,
+      'deletedAt': FieldValue.serverTimestamp(),
+      'text': '',
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -431,12 +538,53 @@ class FirestoreService {
   // Online Tests & Student Attempts
   // ---------------------------------------------------------------------------
 
-  Stream<List<OnlineTest>> streamTests() {
-    return _db
+  Stream<List<OnlineTest>> streamTests() async* {
+    // Combine sanitized metadata from subjects/{subjectId}/tests and legacy tests/.
+    final merged = <String, OnlineTest>{};
+
+    Future<void> refreshFromSubjects() async {
+      final futures = AppSubjects.all.map((subject) async {
+        try {
+          final snap = await _db
+              .collection(AppConstants.subjectsCollection)
+              .doc(subject.id)
+              .collection(AppConstants.testsCollection)
+              .get();
+          return snap.docs.map(
+            (doc) => OnlineTest.fromFirestore(
+              doc,
+              fallbackSubjectId: subject.id,
+            ),
+          );
+        } catch (_) {
+          return const <OnlineTest>[];
+        }
+      });
+      final results = await Future.wait(futures);
+      for (final group in results) {
+        for (final t in group) {
+          if (t.isActive) {
+            merged['${t.subjectId}/${t.id}'] = t;
+          } else {
+            merged.remove('${t.subjectId}/${t.id}');
+          }
+        }
+      }
+    }
+
+    await refreshFromSubjects();
+    yield* _db
         .collection(AppConstants.testsCollection)
         .snapshots()
         .map((snap) {
-      final items = snap.docs.map(OnlineTest.fromFirestore).toList()
+      final combined = Map<String, OnlineTest>.from(merged);
+      for (final doc in snap.docs) {
+        final test = OnlineTest.fromFirestore(doc);
+        if (test.isActive) {
+          combined.putIfAbsent('${test.subjectId}/${test.id}', () => test);
+        }
+      }
+      final items = combined.values.toList()
         ..sort((a, b) => a.scheduledAt.compareTo(b.scheduledAt));
       return items;
     });

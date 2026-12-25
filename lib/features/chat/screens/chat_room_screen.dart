@@ -60,6 +60,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   late final Stream<List<ChatMessage>> _messagesStream;
   final List<ChatMessage> _optimisticMessages = [];
+  final Set<String> _locallyHiddenIds = {};
+  ChatMessage? _selectedMessage;
   bool _showJumpToLatest = false;
   bool _scrollQueued = false;
   int _lastSeenCount = 0;
@@ -202,40 +204,158 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _confirmDelete(ChatMessage msg) async {
-    if (!msg.isMine(widget.me.uid) || msg.isPending) return;
+    if (msg.isPending) return;
     if (msg.isFailed) {
-      setState(() => _optimisticMessages.removeWhere((m) => m.id == msg.id));
+      setState(() {
+        _optimisticMessages.removeWhere((m) => m.id == msg.id);
+        _selectedMessage = null;
+      });
       return;
     }
-    final confirmed = await showDialog<bool>(
+
+    final isMine = msg.isMine(widget.me.uid);
+    final canDeleteForEveryone = isMine && !msg.isDeleted;
+
+    final action = await showDialog<String>(
       context: context,
       builder: (dlgCtx) => AlertDialog(
         title: const Text('Delete message?'),
-        content: const Text('Remove this message from the chat?'),
+        content: Text(
+          canDeleteForEveryone
+              ? 'Choose whether to hide this message only for you or delete it for everyone.'
+              : 'This message will be removed from your view only.',
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dlgCtx).pop(false),
+            onPressed: () => Navigator.of(dlgCtx).pop('cancel'),
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () => Navigator.of(dlgCtx).pop(true),
-            child: Text(
-              'Delete',
-              style: TextStyle(color: context.colors.error),
-            ),
+            onPressed: () => Navigator.of(dlgCtx).pop('me'),
+            child: const Text('Delete for me'),
           ),
+          if (canDeleteForEveryone)
+            TextButton(
+              onPressed: () => Navigator.of(dlgCtx).pop('everyone'),
+              child: Text(
+                'Delete for everyone',
+                style: TextStyle(color: dlgCtx.colors.error),
+              ),
+            ),
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+
+    if (!mounted) return;
+    setState(() => _selectedMessage = null);
+    if (action == null || action == 'cancel') return;
+
     final firestore = context.read<FirestoreService>();
-    if (widget.isGroup) {
-      await firestore.deleteGroupMessage(messageId: msg.id);
-    } else {
-      await firestore.deleteDirectMessage(
-        chatId: widget.chatId,
-        messageId: msg.id,
-      );
+    final messenger = ScaffoldMessenger.of(context);
+    final uid = widget.me.uid;
+
+    if (action == 'me') {
+      // Optimistically hide locally without jumping scroll position
+      setState(() => _locallyHiddenIds.add(msg.id));
+      try {
+        if (widget.isGroup) {
+          await firestore.deleteGroupMessageForMe(
+            messageId: msg.id,
+            uid: uid,
+          );
+        } else {
+          await firestore.deleteDirectMessageForMe(
+            chatId: widget.chatId,
+            messageId: msg.id,
+            uid: uid,
+          );
+        }
+        AppNotifier.showMessengerOnce(
+          messenger,
+          key: 'chat_deleted_me_${msg.id}',
+          message: 'Message deleted for you.',
+          duration: const Duration(seconds: 4),
+          cooldown: const Duration(seconds: 1),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () {
+              if (mounted) {
+                setState(() => _locallyHiddenIds.remove(msg.id));
+              }
+              unawaited(
+                (widget.isGroup
+                        ? firestore.undoDeleteGroupMessageForMe(
+                            messageId: msg.id,
+                            uid: uid,
+                          )
+                        : firestore.undoDeleteDirectMessageForMe(
+                            chatId: widget.chatId,
+                            messageId: msg.id,
+                            uid: uid,
+                          ))
+                    .catchError((Object e) {
+                  AppNotifier.showMessengerOnce(
+                    messenger,
+                    key: 'chat_undo_failed',
+                    isError: true,
+                    message: AppNotifier.sanitizeErrorMessage(
+                      e,
+                      fallback: 'Could not restore message.',
+                    ),
+                  );
+                }),
+              );
+            },
+          ),
+        );
+      } catch (e) {
+        if (mounted) {
+          setState(() => _locallyHiddenIds.remove(msg.id));
+        }
+        AppNotifier.showMessengerOnce(
+          messenger,
+          key: 'chat_delete_failed',
+          isError: true,
+          message: AppNotifier.sanitizeErrorMessage(
+            e,
+            fallback: 'Could not delete message right now.',
+          ),
+        );
+      }
+      return;
+    }
+
+    if (action == 'everyone') {
+      try {
+        if (widget.isGroup) {
+          await firestore.deleteGroupMessageForEveryone(
+            messageId: msg.id,
+            deletedBy: uid,
+          );
+        } else {
+          await firestore.deleteDirectMessageForEveryone(
+            chatId: widget.chatId,
+            messageId: msg.id,
+            deletedBy: uid,
+          );
+        }
+        AppNotifier.showMessengerOnce(
+          messenger,
+          key: 'chat_deleted_everyone',
+          message: 'Message deleted for everyone.',
+          cooldown: const Duration(seconds: 2),
+        );
+      } catch (e) {
+        AppNotifier.showMessengerOnce(
+          messenger,
+          key: 'chat_delete_failed',
+          isError: true,
+          message: AppNotifier.sanitizeErrorMessage(
+            e,
+            fallback: 'Could not delete message for everyone.',
+          ),
+        );
+      }
     }
   }
 
@@ -386,7 +506,41 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         horizontal: 8,
                         vertical: 6,
                       ),
-                      child: Row(
+                      child: _selectedMessage != null
+                          ? Row(
+                              children: [
+                                IconButton(
+                                  tooltip: 'Cancel selection',
+                                  onPressed: () =>
+                                      setState(() => _selectedMessage = null),
+                                  icon: const Icon(
+                                    CupertinoIcons.xmark,
+                                    size: 19,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    '1 message selected',
+                                    style:
+                                        context.textStyles.titleSmall?.copyWith(
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Delete message',
+                                  onPressed: () =>
+                                      _confirmDelete(_selectedMessage!),
+                                  icon: Icon(
+                                    CupertinoIcons.trash,
+                                    size: 20,
+                                    color: context.colors.error,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Row(
                     children: [
                       IconButton(
                         onPressed: () => Navigator.of(context).pop(),
@@ -490,7 +644,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         }
 
                         final serverMsgs = snapshot.data ?? const [];
-                        // Merge server messages + unconfirmed optimistic bubbles
+                        // Merge server messages + unconfirmed optimistic bubbles,
+                        // excluding messages soft-deleted only for this user.
                         final pendingOnly = _optimisticMessages.where((opt) {
                           return opt.isFailed ||
                               !serverMsgs.any(
@@ -504,12 +659,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                         15,
                               );
                         }).toList();
-                        final messages = [...serverMsgs, ...pendingOnly];
+                        final messages = [...serverMsgs, ...pendingOnly]
+                            .where(
+                              (m) =>
+                                  !m.isHiddenFor(widget.me.uid) &&
+                                  !_locallyHiddenIds.contains(m.id),
+                            )
+                            .toList();
 
                         if (messages.length > _lastSeenCount) {
                           final wasNearBottom = !_showJumpToLatest;
                           _lastSeenCount = messages.length;
                           if (wasNearBottom) _scrollToBottom();
+                        } else if (messages.length < _lastSeenCount) {
+                          // Deleting/hiding keeps scroll position anchored (no jump!).
+                          _lastSeenCount = messages.length;
                         }
 
                         if (messages.isEmpty) {
@@ -559,6 +723,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           itemBuilder: (context, index) {
                             final msg = messages[index];
                             final isMine = msg.isMine(widget.me.uid);
+                            final isSelected = _selectedMessage?.id == msg.id;
                             final prev = index > 0 ? messages[index - 1] : null;
                             final sameSenderAsPrev =
                                 prev != null && prev.senderId == msg.senderId;
@@ -599,12 +764,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                       ? Alignment.centerRight
                                       : Alignment.centerLeft,
                                   child: GestureDetector(
-                                    onTap: msg.isFailed
-                                        ? () => _retryFailed(msg)
-                                        : null,
-                                    onLongPress: isMine
-                                        ? () => _confirmDelete(msg)
-                                        : null,
+                                    onTap: () {
+                                      if (_selectedMessage != null) {
+                                        setState(() => _selectedMessage = null);
+                                        return;
+                                      }
+                                      if (msg.isFailed) _retryFailed(msg);
+                                    },
+                                    onLongPress: msg.isPending
+                                        ? null
+                                        : () => setState(
+                                              () => _selectedMessage = msg,
+                                            ),
                                     child: Container(
                                       constraints:
                                           const BoxConstraints(maxWidth: 315),
@@ -621,9 +792,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                         color: msg.isFailed
                                             ? context.colors.error
                                                 .withValues(alpha: 0.9)
-                                            : isMine
-                                                ? context.colors.primary
-                                                : context.glass.cardSurface,
+                                            : msg.isDeleted
+                                                ? context.glass.cardMuted
+                                                : isMine
+                                                    ? context.colors.primary
+                                                    : context.glass.cardSurface,
                                         borderRadius: BorderRadius.only(
                                           topLeft: Radius.circular(
                                             !isMine && sameSenderAsPrev
@@ -640,17 +813,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                             isMine ? 5 : 18,
                                           ),
                                         ),
-                                        border: isMine
-                                            ? null
-                                            : Border.all(
-                                                color: context.glass.cardBorder,
-                                              ),
+                                        border: isSelected
+                                            ? Border.all(
+                                                color: context.colors.error,
+                                                width: 1.8,
+                                              )
+                                            : (isMine && !msg.isDeleted)
+                                                ? null
+                                                : Border.all(
+                                                    color: context
+                                                        .glass.cardBorder,
+                                                  ),
                                       ),
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          if (showSender)
+                                          if (showSender && !msg.isDeleted)
                                             Padding(
                                               padding: const EdgeInsets.only(
                                                 bottom: 3,
@@ -666,16 +845,43 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                                 ),
                                               ),
                                             ),
-                                          Text(
-                                            msg.text,
-                                            style: context.textStyles.bodyMedium
-                                                ?.copyWith(
-                                              color: isMine
-                                                  ? Colors.white
-                                                  : context.colors.onSurface,
-                                              height: 1.36,
+                                          if (msg.isDeleted)
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  CupertinoIcons
+                                                      .nosign,
+                                                  size: 13.5,
+                                                  color: context
+                                                      .glass.textTertiary,
+                                                ),
+                                                const SizedBox(width: 5),
+                                                Text(
+                                                  'This message was deleted',
+                                                  style: context
+                                                      .textStyles.bodyMedium
+                                                      ?.copyWith(
+                                                    fontStyle: FontStyle.italic,
+                                                    color: context
+                                                        .glass.textTertiary,
+                                                    height: 1.36,
+                                                  ),
+                                                ),
+                                              ],
+                                            )
+                                          else
+                                            Text(
+                                              msg.text,
+                                              style: context
+                                                  .textStyles.bodyMedium
+                                                  ?.copyWith(
+                                                color: isMine
+                                                    ? Colors.white
+                                                    : context.colors.onSurface,
+                                                height: 1.36,
+                                              ),
                                             ),
-                                          ),
                                           const SizedBox(height: 3),
                                           Row(
                                             mainAxisSize: MainAxisSize.min,
@@ -687,7 +893,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                                         .format(msg.createdAt),
                                                 style: TextStyle(
                                                   fontSize: 10.2,
-                                                  color: isMine
+                                                  color: (isMine &&
+                                                          !msg.isDeleted)
                                                       ? Colors.white.withValues(
                                                           alpha: 0.78,
                                                         )
@@ -695,7 +902,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                                           .glass.textTertiary,
                                                 ),
                                               ),
-                                              if (isMine) ...[
+                                              if (isMine && !msg.isDeleted) ...[
                                                 const SizedBox(width: 4),
                                                 Icon(
                                                   msg.isFailed

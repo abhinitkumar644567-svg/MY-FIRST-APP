@@ -178,8 +178,7 @@ class _TestsList extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Tests added to your Cloud Firestore `tests` collection '
-                      'appear here immediately for students to take.',
+                      'New assessments will appear here as soon as they are published.',
                       textAlign: TextAlign.center,
                       style: context.textStyles.bodySmall,
                     ),

@@ -51,6 +51,7 @@ class AppNotifier {
     bool isError = false,
     Duration cooldown = defaultCooldown,
     Duration duration = const Duration(seconds: 3),
+    SnackBarAction? action,
   }) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return false;
@@ -61,6 +62,7 @@ class AppNotifier {
       isError: isError,
       cooldown: cooldown,
       duration: duration,
+      action: action,
     );
   }
 
@@ -73,6 +75,7 @@ class AppNotifier {
     bool isError = false,
     Duration cooldown = defaultCooldown,
     Duration duration = const Duration(seconds: 3),
+    SnackBarAction? action,
   }) {
     final clean = message.trim();
     if (clean.isEmpty) return false;
@@ -86,6 +89,7 @@ class AppNotifier {
           behavior: SnackBarBehavior.floating,
           duration: duration,
           backgroundColor: isError ? const Color(0xFFDC2626) : null,
+          action: action,
         ),
       );
     return true;

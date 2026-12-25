@@ -200,6 +200,55 @@ class LocalPreviewFirestoreService implements FirestoreService {
   }
 
   @override
+  Future<void> deleteDirectMessageForMe({
+    required String chatId,
+    required String messageId,
+    required String uid,
+  }) async {
+    final list = _directMessages[chatId];
+    if (list == null) return;
+    final idx = list.indexWhere((m) => m.id == messageId);
+    if (idx == -1) return;
+    final updated = {...list[idx].deletedFor, uid}.toList();
+    list[idx] = list[idx].copyWith(deletedFor: updated);
+    _directMsgCtrl.add(chatId);
+  }
+
+  @override
+  Future<void> undoDeleteDirectMessageForMe({
+    required String chatId,
+    required String messageId,
+    required String uid,
+  }) async {
+    final list = _directMessages[chatId];
+    if (list == null) return;
+    final idx = list.indexWhere((m) => m.id == messageId);
+    if (idx == -1) return;
+    final updated = list[idx].deletedFor.where((id) => id != uid).toList();
+    list[idx] = list[idx].copyWith(deletedFor: updated);
+    _directMsgCtrl.add(chatId);
+  }
+
+  @override
+  Future<void> deleteDirectMessageForEveryone({
+    required String chatId,
+    required String messageId,
+    required String deletedBy,
+  }) async {
+    final list = _directMessages[chatId];
+    if (list == null) return;
+    final idx = list.indexWhere((m) => m.id == messageId);
+    if (idx == -1) return;
+    list[idx] = list[idx].copyWith(
+      isDeleted: true,
+      deletedBy: deletedBy,
+      deletedAt: DateTime.now(),
+      text: '',
+    );
+    _directMsgCtrl.add(chatId);
+  }
+
+  @override
   Stream<GroupChatSummary?> streamGroupSummary({
     String roomId = AppConstants.globalGroupRoomId,
   }) async* {
@@ -247,6 +296,50 @@ class LocalPreviewFirestoreService implements FirestoreService {
     String roomId = AppConstants.globalGroupRoomId,
   }) async {
     _groupMessages.removeWhere((m) => m.id == messageId);
+    _groupMsgCtrl.add(List.unmodifiable(_groupMessages));
+  }
+
+  @override
+  Future<void> deleteGroupMessageForMe({
+    required String messageId,
+    required String uid,
+    String roomId = AppConstants.globalGroupRoomId,
+  }) async {
+    final idx = _groupMessages.indexWhere((m) => m.id == messageId);
+    if (idx == -1) return;
+    final updated = {..._groupMessages[idx].deletedFor, uid}.toList();
+    _groupMessages[idx] = _groupMessages[idx].copyWith(deletedFor: updated);
+    _groupMsgCtrl.add(List.unmodifiable(_groupMessages));
+  }
+
+  @override
+  Future<void> undoDeleteGroupMessageForMe({
+    required String messageId,
+    required String uid,
+    String roomId = AppConstants.globalGroupRoomId,
+  }) async {
+    final idx = _groupMessages.indexWhere((m) => m.id == messageId);
+    if (idx == -1) return;
+    final updated =
+        _groupMessages[idx].deletedFor.where((id) => id != uid).toList();
+    _groupMessages[idx] = _groupMessages[idx].copyWith(deletedFor: updated);
+    _groupMsgCtrl.add(List.unmodifiable(_groupMessages));
+  }
+
+  @override
+  Future<void> deleteGroupMessageForEveryone({
+    required String messageId,
+    required String deletedBy,
+    String roomId = AppConstants.globalGroupRoomId,
+  }) async {
+    final idx = _groupMessages.indexWhere((m) => m.id == messageId);
+    if (idx == -1) return;
+    _groupMessages[idx] = _groupMessages[idx].copyWith(
+      isDeleted: true,
+      deletedBy: deletedBy,
+      deletedAt: DateTime.now(),
+      text: '',
+    );
     _groupMsgCtrl.add(List.unmodifiable(_groupMessages));
   }
 
