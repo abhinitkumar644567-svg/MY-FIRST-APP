@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "980773868063-thnaci9c9kd81g5f1mb1um54hrhg1ria.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ntps.studyhub.ntps_study_hub",
+            "certificate_hash": "35d2ae7064010e1fe35c8fdac69b3b9fe7fdef9c"
+          }
+        },
+        {
           "client_id": "980773868063-l6uqphille648a2hetbs8mbjqb0epi4s.apps.googleusercontent.com",
           "client_type": 3
         }
