@@ -1,9 +1,9 @@
 {
   "versionName": "1.0.0",
-  "versionCode": 104,
-  "apkUrl": "https://github.com/abhinitkumar644567-svg/MY-FIRST-APP/releases/download/v1.0.0-b104/AARTAV-release.apk",
-  "sha256": "d55a6b2a135060d7b919beada38813b751c97f98210476cc2433fd92494a3497",
-  "changelog": "chore(firebase): add locked release SHA-1/SHA-256 OAuth client config",
+  "versionCode": 105,
+  "apkUrl": "https://github.com/abhinitkumar644567-svg/MY-FIRST-APP/releases/download/v1.0.0-b105/AARTAV-release.apk",
+  "sha256": "662d6e7f031728ccabc9e6c3ed287739c500c017b68f7cecd990d6d541230594",
+  "changelog": "fix(ui,audio): stop chat/home send jumps, add distinct send sounds, dedupe toasts & clean clutter",
   "forceUpdate": false,
-  "publishedAt": "2026-12-25T08:16:36Z"
+  "publishedAt": "2026-12-25T09:04:51Z"
 }
