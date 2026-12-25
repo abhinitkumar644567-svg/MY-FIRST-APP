@@ -54,25 +54,42 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Configure persistent Android signing keystore
+      - name: Configure locked persistent Android signing keystore
         shell: bash
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD}" ] && [ -n "${ANDROID_KEY_ALIAS}" ] && [ -n "${ANDROID_KEY_PASSWORD}" ]; then
-            echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > android/app/upload-keystore.jks
-            cat > android/key.properties <<EOF
-          storePassword=${ANDROID_KEYSTORE_PASSWORD}
-          keyPassword=${ANDROID_KEY_PASSWORD}
-          keyAlias=${ANDROID_KEY_ALIAS}
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64}" ] || [ -z "${STORE_PASSWORD}" ] || [ -z "${KEY_ALIAS}" ] || [ -z "${KEY_PASSWORD}" ]; then
+            echo "::error::Missing required repository signing secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). Refusing to fall back to a debug or ad-hoc key."
+            exit 1
+          fi
+          printf '%s' "${KEYSTORE_BASE64}" | base64 -d > android/app/upload-keystore.jks
+          if [ ! -s android/app/upload-keystore.jks ]; then
+            echo "::error::Decoded android/app/upload-keystore.jks is empty. Check KEYSTORE_BASE64 secret formatting."
+            exit 1
+          fi
+          cat > android/key.properties <<EOF
+          storePassword=${STORE_PASSWORD}
+          keyPassword=${KEY_PASSWORD}
+          keyAlias=${KEY_ALIAS}
           storeFile=upload-keystore.jks
           EOF
-            echo "Persistent release keystore configured (in-place upgrades preserved)."
-          else
-            echo "::warning::ANDROID_KEYSTORE_* secrets missing! Falling back to ephemeral debug keystore — in-place updates will fail with signature mismatch until persistent secrets are added."
+          echo "Locked persistent release keystore configured."
+
+      - name: Verify google-services.json package name matches applicationId
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_ID=$(grep -E 'applicationId\s*=' android/app/build.gradle.kts | head -n 1 | cut -d'"' -f2)
+          GS_PKG=$(python3 -c "import json; d=json.load(open('android/app/google-services.json')); print(d['client'][0]['client_info']['android_client_info']['package_name'])")
+          echo "applicationId=${APP_ID} | google-services.json=${GS_PKG}"
+          if [ "${APP_ID}" != "${GS_PKG}" ]; then
+            echo "::error::Package name mismatch between build.gradle.kts (${APP_ID}) and google-services.json (${GS_PKG})."
+            exit 1
           fi
 
       - name: Compute monotonic versionName & versionCode
@@ -101,6 +118,7 @@ jobs:
         shell: bash
         env:
           SECRET_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SECRET_AI_ENDPOINT: ${{ secrets.NTPS_AI_ENDPOINT }}
         run: |
           ARGS=(
             --release
@@ -109,20 +127,51 @@ jobs:
             "--build-number=${{ steps.meta.outputs.build_number }}"
             "--dart-define=DEFER_AUTH=false"
           )
+          if [ -n "${SECRET_AI_ENDPOINT}" ]; then
+            ARGS+=("--dart-define=NTPS_AI_ENDPOINT=${SECRET_AI_ENDPOINT}")
+          fi
           if [ -n "${SECRET_GEMINI_API_KEY}" ]; then
             ARGS+=("--dart-define=GEMINI_API_KEY=${SECRET_GEMINI_API_KEY}")
           fi
           flutter build apk "${ARGS[@]}"
 
-      - name: Prepare APK & compute SHA-256 checksum
+      - name: Verify locked APK signature, cert SHA-1/SHA-256 & compute APK SHA-256
         id: checksum
         shell: bash
+        env:
+          EXPECTED_CERT_SHA256: ${{ vars.EXPECTED_CERT_SHA256 }}
         run: |
+          set -euo pipefail
           cp build/app/outputs/flutter-apk/app-release.apk AARTAV-release.apk
           SHA256=$(sha256sum AARTAV-release.apk | awk '{print $1}')
           echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
           ls -lh AARTAV-release.apk
-          echo "SHA256=${SHA256}"
+          echo "APK_SHA256=${SHA256}"
+
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "${APKSIGNER}" ]; then
+            CERT_INFO=$("${APKSIGNER}" verify --verbose --print-certs AARTAV-release.apk)
+            echo "${CERT_INFO}" | head -n 25
+            CERT_SHA256=$(echo "${CERT_INFO}" | grep -i "certificate SHA-256 digest:" | head -n 1 | awk '{print tolower($NF)}')
+            CERT_SHA1=$(echo "${CERT_INFO}" | grep -i "certificate SHA-1 digest:" | head -n 1 | awk '{print tolower($NF)}')
+            echo "CERT_SHA1=${CERT_SHA1}"
+            echo "CERT_SHA256=${CERT_SHA256}"
+            {
+              echo "### Signed Release Verification (${{ steps.meta.outputs.tag }})"
+              echo "- **APK SHA-256:** \`${SHA256}\`"
+              echo "- **Cert SHA-1:** \`${CERT_SHA1}\`"
+              echo "- **Cert SHA-256:** \`${CERT_SHA256}\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            if [ -n "${EXPECTED_CERT_SHA256}" ]; then
+              NORM_EXPECTED=$(echo "${EXPECTED_CERT_SHA256}" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+              if [ "${CERT_SHA256}" != "${NORM_EXPECTED}" ]; then
+                echo "::error::Signing cert drift detected! Built APK SHA-256 (${CERT_SHA256}) != EXPECTED_CERT_SHA256 (${NORM_EXPECTED})."
+                exit 1
+              fi
+              echo "Signing cert matches EXPECTED_CERT_SHA256."
+            fi
+          fi
 
       - name: Publish GitHub Release with APK asset
         env:
@@ -139,6 +188,7 @@ jobs:
         env:
           FORCE_UPDATE: ${{ inputs.force_update || 'false' }}
         run: |
+          set -euo pipefail
           APK_URL="https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.tag }}/AARTAV-release.apk"
           PUBLISHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           export APK_URL PUBLISHED_AT
@@ -165,8 +215,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add version.json
-          git diff --cached --quiet || git commit -m "chore(release): bump version.json to ${{ steps.meta.outputs.tag }} [skip ci]"
-          git push origin HEAD:main
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): bump version.json to ${{ steps.meta.outputs.tag }} [skip ci]"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
 
       - name: Upload workflow APK artifact
         uses: actions/upload-artifact@v4
@@ -174,3 +227,8 @@ jobs:
           name: AARTAV-release-apk
           path: AARTAV-release.apk
           retention-days: 30
+
+      - name: Clean up signing keystore from runner
+        if: always()
+        shell: bash
+        run: rm -f android/app/upload-keystore.jks android/key.properties

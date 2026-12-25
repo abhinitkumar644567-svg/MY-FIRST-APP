@@ -193,12 +193,17 @@ class AuthService {
 
   /// Direct Google Authentication supporting both existing and brand-new users.
   /// Never blocks UI routing on Firestore reads/writes.
-  Future<UserCredential?> signInWithGoogle() async {
+  /// Passes optional [loginHint] (last-used Gmail) for fast single-tap selection.
+  Future<UserCredential?> signInWithGoogle({String? loginHint}) async {
     try {
+      final cleanHint = loginHint?.trim() ?? '';
       final provider = GoogleAuthProvider()
         ..addScope('email')
         ..addScope('profile')
-        ..setCustomParameters({'prompt': 'select_account'});
+        ..setCustomParameters({
+          'prompt': 'select_account',
+          if (cleanHint.isNotEmpty) 'login_hint': cleanHint,
+        });
 
       final UserCredential credential = kIsWeb
           ? await _auth.signInWithPopup(provider)
@@ -206,6 +211,10 @@ class AuthService {
 
       final user = credential.user;
       if (user != null) {
+        final email = user.email?.trim() ?? '';
+        if (email.isNotEmpty) {
+          unawaited(_persistHintIfRemembered(email));
+        }
         warmUpTokenInBackground();
         unawaited(_syncInBackground(user));
       }
@@ -227,6 +236,14 @@ class AuthService {
         'Google sign-in could not be completed. Please check your internet connection and try again.',
       );
     }
+  }
+
+  Future<void> _persistHintIfRemembered(String email) async {
+    try {
+      if (await _prefs.getRememberLogin()) {
+        await _prefs.saveLoginPreference(remember: true, email: email);
+      }
+    } catch (_) {}
   }
 
   Future<void> _syncInBackground(User user) async {
@@ -473,7 +490,7 @@ class AuthService {
       case 'operation-not-allowed':
         return 'This sign-in method is not enabled in Firebase Authentication yet.';
       case 'account-exists-with-different-credential':
-        return 'This email is linked to another sign-in method. Sign in with your original method.';
+        return 'This email already uses another sign-in method. Sign in with your original method (or Forgot Password -> Email Link), then link both under Profile -> Linked Sign-In Methods.';
       case 'internal-error':
         return 'Google sign-in encountered a temporary error. Please retry.';
       default:

@@ -50,26 +50,31 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Configure optional persistent Android keystore
+      - name: Configure locked persistent Android keystore
         shell: bash
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD}" ] && [ -n "${ANDROID_KEY_ALIAS}" ] && [ -n "${ANDROID_KEY_PASSWORD}" ]; then
-            echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > android/app/upload-keystore.jks
-            cat > android/key.properties <<EOF
-          storePassword=${ANDROID_KEYSTORE_PASSWORD}
-          keyPassword=${ANDROID_KEY_PASSWORD}
-          keyAlias=${ANDROID_KEY_ALIAS}
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64}" ] || [ -z "${STORE_PASSWORD}" ] || [ -z "${KEY_ALIAS}" ] || [ -z "${KEY_PASSWORD}" ]; then
+            echo "::error::Missing required repository signing secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). Refusing to fall back to a debug or ad-hoc key."
+            exit 1
+          fi
+          printf '%s' "${KEYSTORE_BASE64}" | base64 -d > android/app/upload-keystore.jks
+          if [ ! -s android/app/upload-keystore.jks ]; then
+            echo "::error::Decoded android/app/upload-keystore.jks is empty."
+            exit 1
+          fi
+          cat > android/key.properties <<EOF
+          storePassword=${STORE_PASSWORD}
+          keyPassword=${KEY_PASSWORD}
+          keyAlias=${KEY_ALIAS}
           storeFile=upload-keystore.jks
           EOF
-            echo "Persistent release keystore configured."
-          else
-            echo "Using v1+v2 signed debug keystore (add ANDROID_KEYSTORE_* secrets for persistent Play/update signing)."
-          fi
+          echo "Locked persistent release keystore configured."
 
       - name: Check Flutter version
         run: flutter --version
@@ -105,9 +110,12 @@ jobs:
           echo "Building universal AARTAV APK (defer_auth=${DEFER_AUTH_VALUE})..."
           flutter build apk "${ARGS[@]}"
 
-      - name: Verify APK signature, ABIs & size
+      - name: Verify APK signature, cert SHA-1/SHA-256, ABIs & size
         shell: bash
+        env:
+          EXPECTED_CERT_SHA256: ${{ vars.EXPECTED_CERT_SHA256 }}
         run: |
+          set -euo pipefail
           APK="build/app/outputs/flutter-apk/app-release.apk"
           ls -lh "${APK}"
           echo "=== Included native ABIs ==="
@@ -115,7 +123,16 @@ jobs:
           APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner | sort -V | tail -n 1)
           if [ -n "${APKSIGNER}" ]; then
             echo "=== APK Signature Verification ==="
-            "${APKSIGNER}" verify --verbose "${APK}" | head -n 20
+            CERT_INFO=$("${APKSIGNER}" verify --verbose --print-certs "${APK}")
+            echo "${CERT_INFO}" | head -n 25
+            CERT_SHA256=$(echo "${CERT_INFO}" | grep -i "certificate SHA-256 digest:" | head -n 1 | awk '{print tolower($NF)}')
+            if [ -n "${EXPECTED_CERT_SHA256}" ]; then
+              NORM_EXPECTED=$(echo "${EXPECTED_CERT_SHA256}" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+              if [ "${CERT_SHA256}" != "${NORM_EXPECTED}" ]; then
+                echo "::error::Signing cert drift detected! (${CERT_SHA256} != ${NORM_EXPECTED})"
+                exit 1
+              fi
+            fi
           fi
 
       - name: Upload APK artifact
@@ -125,3 +142,8 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Clean up signing keystore from runner
+        if: always()
+        shell: bash
+        run: rm -f android/app/upload-keystore.jks android/key.properties

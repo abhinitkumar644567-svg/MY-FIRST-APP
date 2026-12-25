@@ -602,7 +602,7 @@ class LocalPreviewAuthService implements AuthService {
   }
 
   @override
-  Future<UserCredential?> signInWithGoogle() async {
+  Future<UserCredential?> signInWithGoogle({String? loginHint}) async {
     throw const AuthFailure(
       'Authentication is deferred in this preview build.',
     );

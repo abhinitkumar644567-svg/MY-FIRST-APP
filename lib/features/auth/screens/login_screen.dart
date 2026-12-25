@@ -26,6 +26,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _prefs = const LocalPrefsService();
 
   bool _rememberLogin = true;
+  bool _hasPrefilledEmail = false;
 
   @override
   void initState() {
@@ -41,6 +42,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _rememberLogin = remember;
       if (remember && email.isNotEmpty && _emailController.text.isEmpty) {
         _emailController.text = email;
+        _hasPrefilledEmail = true;
       }
     });
   }
@@ -66,7 +68,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _signInWithGoogle() async {
     FocusScope.of(context).unfocus();
     final auth = context.read<AuthController>();
-    await auth.signInWithGoogle();
+    await auth.signInWithGoogle(loginHint: _emailController.text.trim());
   }
 
   @override
@@ -107,6 +109,18 @@ class _LoginScreenState extends State<LoginScreen> {
                 return null;
               },
             ),
+            if (_hasPrefilledEmail && _rememberLogin) ...[
+              const SizedBox(height: 5),
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Text(
+                  'Last-used email prefilled for quick sign-in.',
+                  style: context.textStyles.labelSmall?.copyWith(
+                    color: context.glass.textSecondary,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             AuthTextField(
               controller: _passwordController,

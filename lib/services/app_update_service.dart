@@ -77,7 +77,6 @@ class AppUpdateService {
       if (!force && (nowMs - lastCheckMs) < checkCooldown.inMilliseconds) {
         return null;
       }
-      await prefs.setInt(_lastCheckKey, nowMs);
 
       final info = await PackageInfo.fromPlatform();
       final installedCode = int.tryParse(info.buildNumber) ?? 0;
@@ -92,6 +91,7 @@ class AppUpdateService {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return null;
       }
+      await prefs.setInt(_lastCheckKey, nowMs);
 
       final decoded = jsonDecode(response.body);
       if (decoded is! Map<String, dynamic>) return null;

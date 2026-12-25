@@ -10,9 +10,27 @@ plugins {
 
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
-val hasReleaseKeystore = keystorePropertiesFile.exists()
-if (hasReleaseKeystore) {
+val isReleaseBuildRequested = gradle.startParameter.taskNames.any {
+    it.contains("Release", ignoreCase = true)
+}
+
+var hasReleaseKeystore = false
+if (keystorePropertiesFile.exists()) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+    val storeFilePath = keystoreProperties.getProperty("storeFile")?.trim().orEmpty()
+    val requiredKeys = listOf("keyAlias", "keyPassword", "storeFile", "storePassword")
+    val allPresent = requiredKeys.all {
+        !keystoreProperties.getProperty(it).isNullOrBlank()
+    }
+    hasReleaseKeystore = allPresent && file(storeFilePath).exists()
+}
+
+if (isReleaseBuildRequested && !hasReleaseKeystore) {
+    throw org.gradle.api.GradleException(
+        "Locked release signing failed: android/key.properties or its keystore file is missing/incomplete. " +
+            "Release builds must use the persistent repository-secret keystore " +
+            "(KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) and never fall back to a debug key."
+    )
 }
 
 android {
@@ -42,10 +60,10 @@ android {
         }
         if (hasReleaseKeystore) {
             create("release") {
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias").trim()
+                keyPassword = keystoreProperties.getProperty("keyPassword").trim()
+                storeFile = file(keystoreProperties.getProperty("storeFile").trim())
+                storePassword = keystoreProperties.getProperty("storePassword").trim()
                 enableV1Signing = true
                 enableV2Signing = true
             }
@@ -54,10 +72,9 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            // Strictly locked to the persistent release keystore (never falls back to debug).
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
             }
             // Keep release builds stable across Firebase/Gson reflection on all Android 10+ devices
             isMinifyEnabled = false

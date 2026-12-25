@@ -101,12 +101,12 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  Future<bool> signInWithGoogle() async {
+  Future<bool> signInWithGoogle({String? loginHint}) async {
     _isGoogleBusy = true;
     _errorMessage = null;
     notifyListeners();
     try {
-      final result = await _authService.signInWithGoogle();
+      final result = await _authService.signInWithGoogle(loginHint: loginHint);
       return result != null;
     } on AuthFailure catch (e) {
       _errorMessage = e.message;
