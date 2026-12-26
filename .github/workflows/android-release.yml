@@ -1,20 +1,9 @@
 name: Android In-App Release
 
-# DO NOT REMOVE OR BYPASS: In-App Update Critical Path
-# Every push to main or v* tag automatically builds the signed release APK with
-# the locked repository keystore, bumps monotonic versionCode, validates
-# version.json against the built APK, and publishes BOTH AARTAV-release.apk and
-# version.json directly to GitHub Releases (`releases/latest/download/...`).
-# Zero extra bot git commits are pushed back to main.
+# DO NOT REMOVE OR BYPASS: Auth Signing & In-App Update Critical Path
+# Automatic push/merge releases run via `.github/workflows/release_merge.yml`.
+# Keep this workflow manual (`workflow_dispatch`) to avoid racing `--latest`.
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - "v*"
-    paths-ignore:
-      - "**.md"
-      - "version.json"
   workflow_dispatch:
     inputs:
       force_update:

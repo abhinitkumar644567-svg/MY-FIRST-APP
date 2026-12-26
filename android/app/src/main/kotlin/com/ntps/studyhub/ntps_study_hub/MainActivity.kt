@@ -51,7 +51,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 result.error("NOT_FOUND", "APK file does not exist.", null)
                                 return@setMethodCallHandler
                             }
-                            // DO NOT REMOVE OR BYPASS: In-App Update & Auth Signing Guard
+                            // DO NOT REMOVE OR BYPASS: Auth Signing & In-App Update Critical Path
                             val uri = FileProvider.getUriForFile(
                                 this,
                                 "$packageName.fileprovider",

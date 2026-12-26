@@ -8,7 +8,7 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// DO NOT REMOVE OR BYPASS: In-App Update & Auth Signing Guard
+// DO NOT REMOVE OR BYPASS: Auth Signing & In-App Update Critical Path
 // Release builds must use the single locked persistent keystore matching
 // Firebase Console SHA-1/SHA-256 and google-services.json.
 val keystoreProperties = Properties()
