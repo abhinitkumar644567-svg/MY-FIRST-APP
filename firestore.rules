@@ -234,6 +234,28 @@ rules_version = '2';
 // Subcollection: subjects/{subjectId}/tests/{testId}/answerKeys/{questionId}
 // Read/Write: DENIED for all clients (Cloud Function Admin SDK ONLY)
 //
+// Collection: simulations/{simulationId}
+// Read: authenticated users | Write: verified admin custom claim only
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - title: string (required, 1..200 chars)
+//   - subjectId: string (required, enum ['physics', 'chemistry', 'math', 'biology'])
+//   - classLevel: int (required, enum [9, 10, 11, 12])
+//   - type: string (required, enum ['phet', 'interactive_derivation'])
+//   - subtitle: string | null (optional, 0..500 chars)
+//   - url: string | null (optional, http/https URL <= 2048 chars or empty/null)
+//   - canvasKind: string | null (optional, 1..80 chars)
+//   - formula: string | null (optional, 0..500 chars)
+//   - steps: list<string> (optional, <= 30 items)
+//   - parameterLabel: string | null (optional, 0..120 chars)
+//   - parameterMin: number (optional, int or float, -1000000..1000000)
+//   - parameterMax: number (optional, int or float, -1000000..1000000, >= parameterMin)
+//   - parameterDefault: number (optional, int or float, -1000000..1000000)
+//   - unit: string | null (optional, 0..40 chars)
+//   - summary: string | null (optional, 0..5000 chars)
+//   - isPublished: bool (optional)
+//   - order: int (optional, 0..500)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -909,6 +931,66 @@ service cloud.firestore {
              (!('order' in data) || isValidIntRange(data.order, 0, 500));
     }
 
+    function isValidSimulation(data) {
+      let required = ['title', 'subjectId', 'classLevel', 'type'];
+      let allowed = [
+        'id',
+        'title',
+        'subjectId',
+        'classLevel',
+        'type',
+        'subtitle',
+        'url',
+        'canvasKind',
+        'formula',
+        'steps',
+        'parameterLabel',
+        'parameterMin',
+        'parameterMax',
+        'parameterDefault',
+        'unit',
+        'summary',
+        'isPublished',
+        'order'
+      ];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             isValidStringRange(data.title, 1, 200) &&
+             data.subjectId in ['physics', 'chemistry', 'math', 'biology'] &&
+             data.classLevel is int &&
+             data.classLevel in [9, 10, 11, 12] &&
+             data.type in ['phet', 'interactive_derivation'] &&
+             isValidNullableString(data, 'subtitle', 0, 500) &&
+             isValidNullableUrl(data, 'url') &&
+             isValidNullableString(data, 'canvasKind', 1, 80) &&
+             isValidNullableString(data, 'formula', 0, 500) &&
+             (!('steps' in data) ||
+              (data.steps is list &&
+               data.steps.size() <= 30 &&
+               (data.steps.size() == 0 || isValidStringRange(data.steps[0], 0, 1000)))) &&
+             isValidNullableString(data, 'parameterLabel', 0, 120) &&
+             (!('parameterMin' in data) ||
+              ((data.parameterMin is int || data.parameterMin is float) &&
+               data.parameterMin >= -1000000 &&
+               data.parameterMin <= 1000000)) &&
+             (!('parameterMax' in data) ||
+              ((data.parameterMax is int || data.parameterMax is float) &&
+               data.parameterMax >= -1000000 &&
+               data.parameterMax <= 1000000)) &&
+             (!('parameterMin' in data) ||
+              !('parameterMax' in data) ||
+              data.parameterMax >= data.parameterMin) &&
+             (!('parameterDefault' in data) ||
+              ((data.parameterDefault is int || data.parameterDefault is float) &&
+               data.parameterDefault >= -1000000 &&
+               data.parameterDefault <= 1000000)) &&
+             isValidNullableString(data, 'unit', 0, 40) &&
+             isValidNullableString(data, 'summary', 0, 5000) &&
+             (!('isPublished' in data) || data.isPublished is bool) &&
+             (!('order' in data) || isValidIntRange(data.order, 0, 500));
+    }
+
     // ===============================================================
     // User Profiles & Private Student Subcollections
     // ===============================================================
@@ -1163,6 +1245,12 @@ service cloud.firestore {
     match /resources/{resourceId} {
       allow read: if isAuthenticated();
       allow create, update: if isAdmin() && isValidResource(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /simulations/{simulationId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidSimulation(request.resource.data);
       allow delete: if isAdmin();
     }
 

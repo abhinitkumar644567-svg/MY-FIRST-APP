@@ -10,6 +10,7 @@ import '../../../core/widgets/press_scale.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/firestore_service.dart';
+import '../../simulations/screens/simulations_hub_screen.dart';
 import 'notes_screen.dart';
 import 'subject_detail_screen.dart';
 
@@ -99,7 +100,62 @@ class StudyScreen extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 18),
+                  PressScale(
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const SimulationsHubScreen(),
+                        ),
+                      );
+                    },
+                    child: GlassSurface(
+                      borderRadius: 22,
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 46,
+                            height: 46,
+                            decoration: BoxDecoration(
+                              color: context.glass.accentSoft,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Icon(
+                              CupertinoIcons.lab_flask_solid,
+                              size: 22,
+                              color: context.colors.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Interactive Labs',
+                                  style: context.textStyles.titleMedium,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Simulations & step-by-step derivations',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.textStyles.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            CupertinoIcons.chevron_right,
+                            size: 16,
+                            color: context.glass.textTertiary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   ...AppSubjects.all.map((subject) {
                     final progress = progressMap[subject.id];
                     final completed = progress?.completedChapters ?? 0;

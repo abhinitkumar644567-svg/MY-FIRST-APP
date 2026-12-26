@@ -26,6 +26,10 @@ import 'package:ntps_study_hub/core/utils/app_notifier.dart';
 import 'package:ntps_study_hub/services/offline_ai_engine.dart';
 import 'package:ntps_study_hub/services/points_queue_service.dart';
 import 'package:ntps_study_hub/services/send_sound_service.dart';
+import 'package:ntps_study_hub/features/simulations/screens/simulations_hub_screen.dart';
+import 'package:ntps_study_hub/features/simulations/widgets/class_selector_bar.dart';
+import 'package:ntps_study_hub/models/simulation_item.dart';
+import 'package:ntps_study_hub/services/simulations_repository.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -669,5 +673,141 @@ void main() {
     );
     expect(deletedAll.isDeleted, isTrue);
     expect(deletedAll.text, isEmpty);
+  });
+
+  test('SimulationsRepository loads 81 unique Class 12th items and filters accurately',
+      () async {
+    final repo = SimulationsRepository();
+    final items = await repo.loadSeededCatalog();
+
+    expect(items.length, 81);
+    expect(items.map((e) => e.id).toSet().length, 81);
+    expect(items.every((e) => e.classLevel == 12), isTrue);
+
+    final physics = SimulationsRepository.filter(
+      items: items,
+      classLevel: 12,
+      subjectId: 'physics',
+    );
+    final chemistry = SimulationsRepository.filter(
+      items: items,
+      classLevel: 12,
+      subjectId: 'chemistry',
+    );
+    final math = SimulationsRepository.filter(
+      items: items,
+      classLevel: 12,
+      subjectId: 'math',
+    );
+    final biology = SimulationsRepository.filter(
+      items: items,
+      classLevel: 12,
+      subjectId: 'biology',
+    );
+
+    expect(physics.length, 34);
+    expect(chemistry.length, 17);
+    expect(math.length, 16);
+    expect(biology.length, 14);
+
+    // Type filter & mathematics alias
+    final physicsDerivations = SimulationsRepository.filter(
+      items: items,
+      classLevel: 12,
+      subjectId: 'physics',
+      type: SimulationType.interactiveDerivation,
+    );
+    expect(physicsDerivations.length, 16);
+
+    final mathAlias = SimulationsRepository.filter(
+      items: items,
+      classLevel: 12,
+      subjectId: 'mathematics',
+    );
+    expect(mathAlias.length, 16);
+
+    // Non-12th classes return empty until seeded
+    final class10 = SimulationsRepository.filter(
+      items: items,
+      classLevel: 10,
+      subjectId: 'physics',
+    );
+    expect(class10, isEmpty);
+  });
+
+  testWidgets('ClassSelectorBar renders 9th-12th and triggers onSelected',
+      (tester) async {
+    var selected = 12;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            return Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(16),
+                child: ClassSelectorBar(
+                  selectedClass: selected,
+                  onSelected: (level) => setState(() => selected = level),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('9th'), findsOneWidget);
+    expect(find.text('10th'), findsOneWidget);
+    expect(find.text('11th'), findsOneWidget);
+    expect(find.text('12th'), findsOneWidget);
+
+    await tester.tap(find.text('10th'));
+    await tester.pumpAndSettle();
+    expect(selected, 10);
+
+    await tester.tap(find.text('9th'));
+    await tester.pumpAndSettle();
+    expect(selected, 9);
+  });
+
+  testWidgets(
+      'SimulationsHubScreen shows 4 subject buttons, defaults to 12th, and handles 11th placeholder',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const SimulationsHubScreen(),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Interactive Labs'), findsOneWidget);
+    expect(find.text('Physics'), findsOneWidget);
+    expect(find.text('Chemistry'), findsOneWidget);
+    expect(find.text('Math'), findsOneWidget);
+    expect(find.text('Biology'), findsOneWidget);
+    expect(find.text('12th'), findsOneWidget);
+    expect(find.text('Charges and Fields'), findsOneWidget);
+
+    await tester.tap(find.text('11th'));
+    await tester.pumpAndSettle();
+    expect(find.text('Class 11th Physics'), findsOneWidget);
+    expect(find.text('Explore Class 12th'), findsOneWidget);
+
+    await tester.tap(find.text('Explore Class 12th'));
+    await tester.pumpAndSettle();
+    expect(find.text('Charges and Fields'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
