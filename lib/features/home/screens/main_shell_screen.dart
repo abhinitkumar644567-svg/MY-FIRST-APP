@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/ios_bottom_nav.dart';
@@ -50,6 +51,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     await _prefs.incrementProfilePromptCount(profile.uid);
     if (!mounted) return;
 
+    final l10n = context.readL10n;
     await showDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -84,19 +86,23 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  'Complete Your Profile',
+                  l10n.t('profile.completeTitle', 'Complete Your Profile'),
                   textAlign: TextAlign.center,
                   style: dlgCtx.textStyles.headlineMedium,
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'Welcome, ${profile.firstName}! Add your private phone number and class to unlock Personal & Group Chat.',
+                  l10n.t(
+                    'profile.completeBody',
+                    'Welcome, ${profile.firstName}! Add your private phone number and class to unlock Personal & Group Chat.',
+                    params: {'name': profile.firstName},
+                  ),
                   textAlign: TextAlign.center,
                   style: dlgCtx.textStyles.bodyMedium,
                 ),
                 const SizedBox(height: 20),
                 PrimaryButton(
-                  label: 'Complete Profile',
+                  label: l10n.t('profile.completeAction', 'Complete Profile'),
                   onPressed: () {
                     Navigator.of(dlgCtx).pop();
                     Navigator.of(context).push(
@@ -110,7 +116,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 TextButton(
                   onPressed: () => Navigator.of(dlgCtx).pop(),
                   child: Text(
-                    'Later',
+                    l10n.t('profile.later', 'Later'),
                     style: TextStyle(
                       color: dlgCtx.glass.textSecondary,
                       fontWeight: FontWeight.w600,
@@ -132,6 +138,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final pages = [
       HomeScreen(
         profile: widget.userProfile,
@@ -141,6 +148,34 @@ class _MainShellScreenState extends State<MainShellScreen> {
       StudyScreen(profile: widget.userProfile),
       AiChatScreen(profile: widget.userProfile),
       ProfileScreen(profile: widget.userProfile),
+    ];
+
+    final navItems = [
+      NavTabItem(
+        label: l10n.t('nav.home', 'Home'),
+        icon: CupertinoIcons.house,
+        activeIcon: CupertinoIcons.house_fill,
+      ),
+      NavTabItem(
+        label: l10n.t('nav.chats', 'Chats'),
+        icon: CupertinoIcons.chat_bubble_2,
+        activeIcon: CupertinoIcons.chat_bubble_2_fill,
+      ),
+      NavTabItem(
+        label: l10n.t('nav.study', 'Study'),
+        icon: CupertinoIcons.book,
+        activeIcon: CupertinoIcons.book_fill,
+      ),
+      const NavTabItem(
+        label: 'AARTAV AI',
+        icon: CupertinoIcons.sparkles,
+        activeIcon: CupertinoIcons.sparkles,
+      ),
+      NavTabItem(
+        label: l10n.t('nav.profile', 'Profile'),
+        icon: CupertinoIcons.person,
+        activeIcon: CupertinoIcons.person_fill,
+      ),
     ];
 
     return Scaffold(
@@ -155,7 +190,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
               children: pages,
             ),
             FloatingGlassBottomNav(
-              items: FloatingGlassBottomNav.defaultItems,
+              items: navItems,
               currentIndex: _currentIndex,
               onTap: _selectTab,
             ),

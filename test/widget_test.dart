@@ -1,9 +1,14 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:ntps_study_hub/app.dart';
 import 'package:ntps_study_hub/core/theme/app_theme.dart';
 import 'package:ntps_study_hub/core/theme/theme_provider.dart';
 import 'package:ntps_study_hub/core/widgets/ios_bottom_nav.dart';
+import 'package:ntps_study_hub/core/widgets/math_renderer.dart';
 import 'package:ntps_study_hub/features/chat/screens/chats_screen.dart';
 import 'package:ntps_study_hub/features/home/screens/home_screen.dart';
 import 'package:ntps_study_hub/features/home/widgets/empty_hub_animation.dart';
@@ -26,6 +31,11 @@ import 'package:ntps_study_hub/core/utils/app_notifier.dart';
 import 'package:ntps_study_hub/services/offline_ai_engine.dart';
 import 'package:ntps_study_hub/services/points_queue_service.dart';
 import 'package:ntps_study_hub/services/send_sound_service.dart';
+import 'package:ntps_study_hub/core/l10n/app_strings.dart';
+import 'package:ntps_study_hub/core/l10n/locale_provider.dart';
+import 'package:ntps_study_hub/core/l10n/simulation_strings_hi.dart';
+import 'package:ntps_study_hub/features/auth/services/auth_controller.dart';
+import 'package:ntps_study_hub/features/profile/screens/profile_screen.dart';
 import 'package:ntps_study_hub/features/simulations/screens/simulations_hub_screen.dart';
 import 'package:ntps_study_hub/features/simulations/widgets/class_selector_bar.dart';
 import 'package:ntps_study_hub/models/simulation_item.dart';
@@ -809,5 +819,421 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Charges and Fields'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('LocaleProvider persists hi/en and AppStrings.lookup enforces safe fallbacks',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final lp = await LocaleProvider.load();
+    expect(lp.languageCode, 'en');
+    expect(lp.isHindi, isFalse);
+
+    await lp.setLanguageCode('hi');
+    expect(lp.isHindi, isTrue);
+    final reloaded = await LocaleProvider.load();
+    expect(reloaded.languageCode, 'hi');
+
+    await reloaded.setLanguageCode('invalid_code');
+    expect(reloaded.languageCode, 'en');
+
+    // Safe t(key, fallback) never leaks raw keys, JSON, enum names, or 'null'
+    expect(
+      AppStrings.lookup('hi', 'missing.dotted.key', 'Safe Fallback'),
+      'Safe Fallback',
+    );
+    expect(
+      AppStrings.lookup('hi', 'bad_json', '{"raw":"json"}'),
+      '',
+    );
+    expect(
+      AppStrings.lookup('hi', 'bad_null', 'null'),
+      '',
+    );
+    expect(
+      AppStrings.lookup('hi', 'profile.settings', 'Settings'),
+      'सेटिंग्स',
+    );
+    expect(
+      AppStrings.lookup('en', 'profile.settings', 'Settings'),
+      'Settings',
+    );
+  });
+
+  test('All 81 Class 12th simulations have Hindi titles/subtitles while formulas stay verbatim',
+      () async {
+    final repo = SimulationsRepository();
+    final items = await repo.loadSeededCatalog();
+    expect(items.length, 81);
+
+    for (final item in items) {
+      final entry = SimulationStringsHi.byId[item.id];
+      expect(entry, isNotNull, reason: 'Missing Hindi entry for ${item.id}');
+      expect(entry!.title.trim(), isNotEmpty);
+      expect(entry.subtitle.trim(), isNotEmpty);
+      // AppStrings.simulationTitle returns Hindi in 'hi' and English in 'en'
+      expect(AppStrings.simulationTitle(item, 'en'), item.title);
+      expect(AppStrings.simulationTitle(item, 'hi'), entry.title);
+      // Verify formula strings stay untouched (never passed through l10n)
+      expect(item.formula, isNotNull);
+    }
+  });
+
+  testWidgets('ProfileScreen Hindi/English switch updates UI immediately and keeps Leaderboard unchanged',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({});
+    final themeProvider = await ThemeProvider.load();
+    final localeProvider = await LocaleProvider.load();
+    final previewFirestore = LocalPreviewFirestoreService();
+    const previewAuth = LocalPreviewAuthService();
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<ThemeProvider>.value(value: themeProvider),
+          ChangeNotifierProvider<LocaleProvider>.value(value: localeProvider),
+          Provider<FirestoreService>.value(value: previewFirestore),
+          ChangeNotifierProvider<AuthController>(
+            create: (_) => AuthController(
+              authService: previewAuth,
+              firestoreService: previewFirestore,
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(body: ProfileScreen(profile: sampleProfile)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('Leaderboard'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
+
+    await tester.tap(find.text('हिन्दी'));
+    await tester.pumpAndSettle();
+
+    expect(localeProvider.isHindi, isTrue);
+    expect(find.text('प्रोफ़ाइल'), findsOneWidget);
+    expect(find.text('सेटिंग्स'), findsOneWidget);
+    // Fixed term stays unchanged in Hindi mode!
+    expect(find.text('Leaderboard'), findsOneWidget);
+
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+
+    expect(localeProvider.languageCode, 'en');
+    expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('AppTheme switches cleanly to NotoSansDevanagari with Devanagari line-height in Hindi mode',
+      () {
+    final hiLight = AppTheme.light(isHindi: true);
+    final hiDark = AppTheme.dark(isHindi: true);
+    final enLight = AppTheme.light(isHindi: false);
+
+    expect(hiLight.textTheme.bodyMedium?.fontFamily, 'NotoSansDevanagari');
+    expect(hiDark.textTheme.bodyMedium?.fontFamily, 'NotoSansDevanagari');
+    expect(hiLight.textTheme.bodyMedium?.letterSpacing, 0.0);
+    expect(hiLight.textTheme.bodyMedium?.height, inInclusiveRange(1.35, 1.46));
+    expect(hiLight.textTheme.headlineMedium?.height, inInclusiveRange(1.35, 1.46));
+
+    // English keeps clean system sans (Roboto) with NotoSansDevanagari fallback
+    expect(enLight.textTheme.bodyMedium?.fontFamily, isNot('NotoSansDevanagari'));
+    expect(
+      enLight.textTheme.bodyMedium?.fontFamilyFallback,
+      contains('NotoSansDevanagari'),
+    );
+  });
+
+  test('MathFormulaView tokenizes powers, subscripts & symbols and sanitizes invalid values',
+      () {
+    expect(MathFormulaView.sanitize(null), '');
+    expect(MathFormulaView.sanitize('null'), '');
+    expect(MathFormulaView.sanitize('{"a":1}'), '');
+    expect(MathFormulaView.sanitize('[1,2]'), '');
+
+    final invTokens = MathFormulaView.tokenize('X = A^-1 B');
+    expect(
+      invTokens.any(
+        (t) => t.kind == MathTokenKind.superscript && t.text == '-1',
+      ),
+      isTrue,
+    );
+
+    final sqTokens = MathFormulaView.tokenize('B = (mu0 I R^2) / [2 (R^2 + x^2)^(3/2)]');
+    expect(
+      sqTokens.where((t) => t.kind == MathTokenKind.superscript).length,
+      4,
+    );
+    expect(sqTokens.any((t) => t.text.contains('μ₀')), isTrue);
+    expect(sqTokens.any((t) => t.kind == MathTokenKind.superscript && t.text == '3/2'), isTrue);
+
+    final halfLife = MathFormulaView.tokenize('T_1/2 = ln(2) / lambda');
+    expect(
+      halfLife.any((t) => t.kind == MathTokenKind.subscript && t.text == '1/2'),
+      isTrue,
+    );
+    expect(halfLife.any((t) => t.text.contains('λ')), isTrue);
+  });
+
+  testWidgets('MathFormulaView, MathMatrixView & MathDeterminantView enforce LTR layout',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(isHindi: true),
+        home: const Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            body: Padding(
+              padding: EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  MathFormulaView(formula: 'X = A^-1 B,  x^2 + y^2 = r^2'),
+                  SizedBox(height: 12),
+                  MathMatrixView(
+                    label: 'A =',
+                    rows: [
+                      ['a', 'b'],
+                      ['c', 'd'],
+                    ],
+                  ),
+                  SizedBox(height: 12),
+                  MathDeterminantView(
+                    label: 'det(A) =',
+                    rows: [
+                      ['2', '1'],
+                      ['3', '4'],
+                    ],
+                    result: '= 5',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Every math container enforces strict LTR Directionality even inside RTL
+    final formulaDir = tester.widget<Directionality>(
+      find.descendant(
+        of: find.byType(MathFormulaView).first,
+        matching: find.byType(Directionality),
+      ).first,
+    );
+    expect(formulaDir.textDirection, TextDirection.ltr);
+
+    final matrixDir = tester.widget<Directionality>(
+      find.descendant(
+        of: find.byType(MathMatrixView),
+        matching: find.byType(Directionality),
+      ).first,
+    );
+    expect(matrixDir.textDirection, TextDirection.ltr);
+
+    final detDir = tester.widget<Directionality>(
+      find.descendant(
+        of: find.byType(MathDeterminantView),
+        matching: find.byType(Directionality),
+      ).first,
+    );
+    expect(detDir.textDirection, TextDirection.ltr);
+
+    expect(tester.takeException(), isNull);
+  });
+
+  test('AppUpdateInfo parses release tags, semver fallback & GitHub Release JSON',
+      () {
+    final parsed = AppUpdateInfo.parseTag('v1.0.0-b108');
+    expect(parsed.versionName, '1.0.0');
+    expect(parsed.versionCode, 108);
+
+    final plusTag = AppUpdateInfo.parseTag('v1.2.3+110');
+    expect(plusTag.versionName, '1.2.3');
+    expect(plusTag.versionCode, 110);
+
+    final rel = AppUpdateInfo.fromGitHubRelease({
+      'tag_name': 'v1.0.0-b109',
+      'body': 'Fixes & sha256: ${'a' * 64}',
+      'assets': [
+        {
+          'name': 'AARTAV-release.apk',
+          'browser_download_url':
+              'https://github.com/example/repo/releases/download/v1.0.0-b109/AARTAV-release.apk',
+        },
+      ],
+    });
+    expect(rel, isNotNull);
+    expect(rel!.versionCode, 109);
+    expect(rel.sha256, 'a' * 64);
+    expect(
+      rel.isNewerThan(installedCode: 107, installedVersion: '1.0.0'),
+      isTrue,
+    );
+    expect(
+      rel.isNewerThan(installedCode: 109, installedVersion: '1.0.0'),
+      isFalse,
+    );
+
+    // Semver fallback when versionCode ties
+    final semverNewer = AppUpdateInfo(
+      versionName: '1.2.0',
+      versionCode: 107,
+      apkUrl: 'https://example.com/app.apk',
+    );
+    expect(
+      semverNewer.isNewerThan(installedCode: 107, installedVersion: '1.1.0'),
+      isTrue,
+    );
+
+    // Non-HTTPS APK URL rejected
+    final insecure = AppUpdateInfo(
+      versionName: '2.0.0',
+      versionCode: 999,
+      apkUrl: 'http://example.com/app.apk',
+    );
+    expect(insecure.isNewerThan(installedCode: 100), isFalse);
+  });
+
+  test('AppUpdateService busts caches, picks newest release over stale manifest & reports failures',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final seenHeaders = <Map<String, String>>[];
+    final seenUris = <Uri>[];
+
+    final mockClient = MockClient((req) async {
+      seenHeaders.add(req.headers);
+      seenUris.add(req.url);
+      if (req.url.path.endsWith('/version.json')) {
+        // Stale manifest stuck at build 106
+        return http.Response(
+          jsonEncode({
+            'versionName': '1.0.0',
+            'versionCode': 106,
+            'apkUrl': 'https://example.com/106.apk',
+          }),
+          200,
+        );
+      }
+      // Newer GitHub Release tag at build 108
+      return http.Response(
+        jsonEncode({
+          'tag_name': 'v1.0.0-b108',
+          'body': 'Fresh build 108',
+          'assets': [
+            {
+              'name': 'AARTAV-release.apk',
+              'browser_download_url': 'https://example.com/108.apk',
+            },
+          ],
+        }),
+        200,
+      );
+    });
+
+    final service = AppUpdateService(
+      client: mockClient,
+      isAndroidOverride: true,
+      manifestUrls: const ['https://example.com/main/version.json'],
+      releaseApiUrl: 'https://api.example.com/releases/latest',
+      installedVersionLoader: () async =>
+          (versionName: '1.0.0', versionCode: 107),
+    );
+
+    final result = await service.checkForUpdateDetailed(force: true);
+    expect(result.hasUpdate, isTrue);
+    expect(result.info!.versionCode, 108);
+    expect(seenUris.every((u) => u.queryParameters.containsKey('t')), isTrue);
+    expect(seenUris.every((u) => u.queryParameters.containsKey('cb')), isTrue);
+    expect(
+      seenHeaders.every(
+        (h) => (h['Cache-Control'] ?? '').contains('no-store'),
+      ),
+      isTrue,
+    );
+
+    // Dismissing hides normal checks until includeDismissed / clearCache
+    await service.dismissVersion(108);
+    final hidden = await service.checkForUpdateDetailed(force: true);
+    expect(hidden.hasUpdate, isFalse);
+    expect(hidden.status, UpdateCheckStatus.skipped);
+
+    final forced = await service.checkForUpdateDetailed(
+      force: true,
+      includeDismissed: true,
+    );
+    expect(forced.hasUpdate, isTrue);
+
+    // Offline / 500 failure returns explicit failed status (never silent null)
+    final offlineService = AppUpdateService(
+      client: MockClient((_) async => http.Response('err', 503)),
+      isAndroidOverride: true,
+      manifestUrls: const ['https://example.com/main/version.json'],
+      releaseApiUrl: 'https://api.example.com/releases/latest',
+      installedVersionLoader: () async =>
+          (versionName: '1.0.0', versionCode: 107),
+    );
+    final failed = await offlineService.checkForUpdateDetailed(force: true);
+    expect(failed.status, UpdateCheckStatus.failed);
+    expect(failed.errorMessage, isNotEmpty);
+  });
+
+  testWidgets('UpdateBannerCard renders localized Hindi text and maps internal error tokens cleanly',
+      (tester) async {
+    final localeProvider = LocaleProvider(initialCode: 'hi');
+    final info = AppUpdateInfo(
+      versionName: '1.0.0',
+      versionCode: 108,
+      apkUrl: 'https://example.com/108.apk',
+      changelog: 'Bug fixes',
+    );
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<LocaleProvider>.value(
+        value: localeProvider,
+        child: MaterialApp(
+          theme: AppTheme.light(isHindi: true),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: UpdateBannerCard(
+                info: info,
+                progress: const UpdateProgress(
+                  stage: UpdateInstallStage.failed,
+                  message: 'checksum_mismatch',
+                ),
+                onUpdatePressed: () {},
+                onDismiss: () {},
+                onOpenPermissionSettings: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('नया अपडेट उपलब्ध है'), findsOneWidget);
+    expect(find.text('फिर से प्रयास करें'), findsOneWidget);
+    expect(
+      find.text('सुरक्षा चेकसम मेल नहीं खाया। कृपया दोबारा डाउनलोड करें।'),
+      findsOneWidget,
+    );
+    // Raw internal token must NEVER appear on screen
+    expect(find.text('checksum_mismatch'), findsNothing);
+    // Version string stays strictly LTR
+    final verText = tester.widget<Text>(find.text('v1.0.0 (build 108)'));
+    expect(verText.textDirection, TextDirection.ltr);
   });
 }

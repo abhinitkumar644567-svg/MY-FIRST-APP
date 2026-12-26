@@ -6,9 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../../../core/l10n/app_strings.dart';
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/app_notifier.dart';
 import '../../../core/widgets/glass_surface.dart';
+import '../../../core/widgets/math_renderer.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../models/simulation_item.dart';
 import '../widgets/simulation_canvas.dart';
@@ -92,10 +95,14 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
                   _webLoading = false;
                   _webError = true;
                 });
+                final l10n = context.readL10n;
                 AppNotifier.showOnce(
                   context,
                   key: 'sim_offline_${widget.item.id}',
-                  message: 'Offline mode active — interactive visual lab ready below.',
+                  message: l10n.t(
+                    'sim.offlineToast',
+                    'Offline mode active — interactive visual lab ready below.',
+                  ),
                 );
               }
             },
@@ -132,6 +139,7 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
   Future<void> _openInBrowser() async {
     final url = widget.item.url;
     if (url == null || url.isEmpty) return;
+    final l10n = context.readL10n;
     try {
       final opened = await launchUrl(
         Uri.parse(url),
@@ -142,7 +150,10 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
           context,
           key: 'sim_browser_fail',
           isError: true,
-          message: 'Could not open external browser.',
+          message: l10n.t(
+            'sim.browserFail',
+            'Could not open external browser.',
+          ),
         );
       }
     } catch (_) {
@@ -151,7 +162,10 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
           context,
           key: 'sim_browser_fail',
           isError: true,
-          message: 'Could not open simulation link.',
+          message: l10n.t(
+            'sim.browserFail',
+            'Could not open external browser.',
+          ),
         );
       }
     }
@@ -159,6 +173,7 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final useWeb = _canUseWebView && !_showOfflineLab && !_webError;
 
     return PopScope(
@@ -180,13 +195,16 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
                     child: Row(
                       children: [
                         IconButton(
-                          tooltip: 'Back',
+                          tooltip: l10n.t('common.back', 'Back'),
                           onPressed: _handleBackNavigation,
                           icon: const Icon(CupertinoIcons.chevron_back),
                         ),
                         Expanded(
                           child: Text(
-                            widget.item.title,
+                            AppStrings.simulationTitle(
+                              widget.item,
+                              l10n.languageCode,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: context.textStyles.titleMedium,
@@ -195,8 +213,14 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
                         if (widget.item.hasExternalSim) ...[
                           IconButton(
                             tooltip: _showOfflineLab
-                                ? 'Open live simulation'
-                                : 'Interactive lab view',
+                                ? l10n.t(
+                                    'sim.openLiveTooltip',
+                                    'Open live simulation',
+                                  )
+                                : l10n.t(
+                                    'sim.openLabTooltip',
+                                    'Interactive lab view',
+                                  ),
                             onPressed: () {
                               setState(() {
                                 _showOfflineLab = !_showOfflineLab;
@@ -215,7 +239,10 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
                             ),
                           ),
                           IconButton(
-                            tooltip: 'Open in browser',
+                            tooltip: l10n.t(
+                              'sim.browserOpenTooltip',
+                              'Open in browser',
+                            ),
                             onPressed: _openInBrowser,
                             icon: const Icon(
                               CupertinoIcons.arrow_up_right_square,
@@ -259,6 +286,7 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
   }
 
   Widget _buildInteractiveLab(BuildContext context) {
+    final l10n = context.l10n;
     final item = widget.item;
     final hasSteps = item.steps.isNotEmpty;
 
@@ -281,13 +309,16 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Showing interactive visual view while offline.',
+                    l10n.t(
+                      'sim.offlineBanner',
+                      'Showing interactive visual view while offline.',
+                    ),
                     style: context.textStyles.bodySmall,
                   ),
                 ),
                 TextButton(
                   onPressed: _openInBrowser,
-                  child: const Text('Browser'),
+                  child: Text(l10n.t('sim.browser', 'Browser')),
                 ),
               ],
             ),
@@ -322,7 +353,10 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
                   ),
                   Text(
                     '${_paramValue.toStringAsFixed(1)}${item.unit.isEmpty ? "" : " ${item.unit}"}',
+                    textDirection: TextDirection.ltr,
                     style: context.textStyles.labelMedium?.copyWith(
+                      fontFamily: MathFormulaView.mathFontFamily,
+                      fontFamilyFallback: MathFormulaView.mathFontFallback,
                       color: widget.accentColor,
                       fontWeight: FontWeight.w700,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -355,21 +389,69 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Key Relation',
+                  l10n.t('sim.keyRelation', 'Key Relation'),
                   style: context.textStyles.labelSmall?.copyWith(
                     color: widget.accentColor,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 6),
-                SelectableText(
-                  item.formula!,
-                  style: context.textStyles.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                  ),
+                const SizedBox(height: 8),
+                // Dedicated LTR math renderer: formulas, exponents/squares,
+                // brackets, matrices & determinants stay outside translation.
+                MathFormulaView(
+                  formula: item.formula,
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w700,
+                  color: context.colors.onSurface,
                 ),
               ],
+            ),
+          ),
+        ],
+        if (item.id == 'c12_math_matrix_determinant_systems_explorer') ...[
+          const SizedBox(height: 14),
+          GlassSurface(
+            borderRadius: 22,
+            padding: const EdgeInsets.all(18),
+            child: Builder(
+              builder: (context) {
+                final a = _paramValue.round();
+                const b = 2;
+                const c = 1;
+                const d = 3;
+                final det = (a * d) - (b * c);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    MathMatrixView(
+                      label: 'A =',
+                      rows: [
+                        ['$a', '$b'],
+                        ['$c', '$d'],
+                      ],
+                      bracketColor: widget.accentColor,
+                    ),
+                    const SizedBox(height: 14),
+                    MathDeterminantView(
+                      label: 'det(A) =',
+                      rows: [
+                        ['$a', '$b'],
+                        ['$c', '$d'],
+                      ],
+                      result: '= ($a)(3) - (2)(1) = $det',
+                      barColor: widget.accentColor,
+                    ),
+                    const SizedBox(height: 12),
+                    MathFormulaView(
+                      formula: det != 0
+                          ? 'A^-1 = (1/$det) adj(A),  X = A^-1 B'
+                          : 'det(A) = 0 => singular (no A^-1)',
+                      fontSize: 14.5,
+                      color: widget.accentColor,
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -378,14 +460,18 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
           Row(
             children: [
               Text(
-                'Step-by-Step Guide',
+                l10n.t('sim.stepGuide', 'Step-by-Step Guide'),
                 style: context.textStyles.titleMedium,
               ),
               const Spacer(),
               TextButton(
                 onPressed: () =>
                     setState(() => _showAllSteps = !_showAllSteps),
-                child: Text(_showAllSteps ? 'Stepper' : 'Show all'),
+                child: Text(
+                  _showAllSteps
+                      ? l10n.t('sim.stepper', 'Stepper')
+                      : l10n.t('sim.showAll', 'Show all'),
+                ),
               ),
             ],
           ),
@@ -422,15 +508,15 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
                     onPressed: _activeStep > 0
                         ? () => setState(() => _activeStep--)
                         : null,
-                    child: const Text('Previous'),
+                    child: Text(l10n.t('sim.previous', 'Previous')),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: PrimaryButton(
                     label: _activeStep < item.steps.length - 1
-                        ? 'Next Step'
-                        : 'Restart',
+                        ? l10n.t('sim.nextStep', 'Next Step')
+                        : l10n.t('sim.restart', 'Restart'),
                     onPressed: () {
                       setState(() {
                         if (_activeStep < item.steps.length - 1) {
@@ -467,6 +553,7 @@ class _StepCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return ElevatedSurfaceCard(
       borderRadius: 20,
       padding: const EdgeInsets.all(16),
@@ -496,7 +583,11 @@ class _StepCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Step $stepNumber of $total',
+                  l10n.t(
+                    'sim.stepOf',
+                    'Step $stepNumber of $total',
+                    params: {'current': '$stepNumber', 'total': '$total'},
+                  ),
                   style: context.textStyles.labelSmall?.copyWith(
                     color: accent,
                     fontWeight: FontWeight.w700,

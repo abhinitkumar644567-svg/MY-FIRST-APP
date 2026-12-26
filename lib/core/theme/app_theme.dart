@@ -179,10 +179,16 @@ extension NtpsThemeContext on BuildContext {
 }
 
 abstract final class AppTheme {
-  static ThemeData light() => _buildTheme(Brightness.light);
-  static ThemeData dark() => _buildTheme(Brightness.dark);
+  static const String devanagariFontFamily = 'NotoSansDevanagari';
+  static const List<String> _englishFallback = [devanagariFontFamily];
+  static const List<String> _hindiFallback = ['Roboto', 'sans-serif'];
 
-  static ThemeData _buildTheme(Brightness brightness) {
+  static ThemeData light({bool isHindi = false}) =>
+      _buildTheme(Brightness.light, isHindi: isHindi);
+  static ThemeData dark({bool isHindi = false}) =>
+      _buildTheme(Brightness.dark, isHindi: isHindi);
+
+  static ThemeData _buildTheme(Brightness brightness, {bool isHindi = false}) {
     final isDark = brightness == Brightness.dark;
     final accent = isDark ? AppColors.darkAccent : AppColors.lightAccent;
     final background =
@@ -225,86 +231,120 @@ abstract final class AppTheme {
 
     final baseText =
         isDark ? Typography.whiteMountainView : Typography.blackMountainView;
+    final activeFont = isHindi ? devanagariFontFamily : null;
+    final fallbackFonts = isHindi ? _hindiFallback : _englishFallback;
+    // Negative letterSpacing breaks Devanagari shirorekha/matra ligatures, so
+    // tracking is relaxed to 0.0 and line-height expanded to 1.35-1.46 in Hindi.
+    double track(double enTracking) => isHindi ? 0.0 : enTracking;
+    double lineHeight(double enHeight, double hiHeight) =>
+        isHindi ? hiHeight : enHeight;
 
     final textTheme = baseText.copyWith(
       displayLarge: TextStyle(
+        fontFamily: activeFont,
+        fontFamilyFallback: fallbackFonts,
         fontSize: 34,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.9,
-        height: 1.12,
+        letterSpacing: track(-0.9),
+        height: lineHeight(1.12, 1.35),
         color: textPrimary,
       ),
       displayMedium: TextStyle(
+        fontFamily: activeFont,
+        fontFamilyFallback: fallbackFonts,
         fontSize: 28,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.7,
-        height: 1.15,
+        letterSpacing: track(-0.7),
+        height: lineHeight(1.15, 1.36),
         color: textPrimary,
       ),
       headlineMedium: TextStyle(
+        fontFamily: activeFont,
+        fontFamilyFallback: fallbackFonts,
         fontSize: 22,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.45,
-        height: 1.2,
+        letterSpacing: track(-0.45),
+        height: lineHeight(1.2, 1.38),
         color: textPrimary,
       ),
       titleLarge: TextStyle(
+        fontFamily: activeFont,
+        fontFamilyFallback: fallbackFonts,
         fontSize: 18,
         fontWeight: FontWeight.w600,
-        letterSpacing: -0.3,
-        height: 1.25,
+        letterSpacing: track(-0.3),
+        height: lineHeight(1.25, 1.38),
         color: textPrimary,
       ),
       titleMedium: TextStyle(
+        fontFamily: activeFont,
+        fontFamilyFallback: fallbackFonts,
         fontSize: 16,
         fontWeight: FontWeight.w600,
-        letterSpacing: -0.2,
-        height: 1.3,
+        letterSpacing: track(-0.2),
+        height: lineHeight(1.3, 1.4),
         color: textPrimary,
       ),
       titleSmall: TextStyle(
+        fontFamily: activeFont,
+        fontFamilyFallback: fallbackFonts,
         fontSize: 14,
         fontWeight: FontWeight.w600,
-        letterSpacing: -0.1,
-        height: 1.3,
+        letterSpacing: track(-0.1),
+        height: lineHeight(1.3, 1.4),
         color: textPrimary,
       ),
       bodyLarge: TextStyle(
+        fontFamily: activeFont,
+        fontFamilyFallback: fallbackFonts,
         fontSize: 15,
         fontWeight: FontWeight.w400,
-        letterSpacing: -0.1,
-        height: 1.45,
+        letterSpacing: track(-0.1),
+        height: lineHeight(1.45, 1.45),
         color: textPrimary,
       ),
       bodyMedium: TextStyle(
+        fontFamily: activeFont,
+        fontFamilyFallback: fallbackFonts,
         fontSize: 14,
         fontWeight: FontWeight.w400,
-        letterSpacing: -0.05,
-        height: 1.42,
+        letterSpacing: track(-0.05),
+        height: lineHeight(1.42, 1.45),
         color: textSecondary,
       ),
       bodySmall: TextStyle(
+        fontFamily: activeFont,
+        fontFamilyFallback: fallbackFonts,
         fontSize: 12.5,
         fontWeight: FontWeight.w400,
-        height: 1.35,
+        height: lineHeight(1.35, 1.42),
         color: textSecondary,
       ),
       labelLarge: TextStyle(
+        fontFamily: activeFont,
+        fontFamilyFallback: fallbackFonts,
         fontSize: 15,
         fontWeight: FontWeight.w600,
-        letterSpacing: -0.15,
+        letterSpacing: track(-0.15),
+        height: lineHeight(1.25, 1.38),
         color: textPrimary,
       ),
       labelMedium: TextStyle(
+        fontFamily: activeFont,
+        fontFamilyFallback: fallbackFonts,
         fontSize: 12,
         fontWeight: FontWeight.w600,
-        letterSpacing: 0.1,
+        letterSpacing: track(0.1),
+        height: lineHeight(1.25, 1.38),
         color: textSecondary,
       ),
       labelSmall: TextStyle(
+        fontFamily: activeFont,
+        fontFamilyFallback: fallbackFonts,
         fontSize: 11,
         fontWeight: FontWeight.w500,
-        letterSpacing: 0.05,
+        letterSpacing: track(0.05),
+        height: lineHeight(1.25, 1.38),
         color: glassExt.textTertiary,
       ),
     );
@@ -312,6 +352,8 @@ abstract final class AppTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
+      fontFamily: activeFont,
+      fontFamilyFallback: fallbackFonts,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: background,
       textTheme: textTheme,

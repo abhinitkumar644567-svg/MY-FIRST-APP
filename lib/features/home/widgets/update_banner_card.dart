@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/primary_button.dart';
@@ -8,8 +9,8 @@ import '../../../models/app_update_info.dart';
 import '../../../services/app_update_service.dart';
 
 /// Clean Liquid Glass Home Screen update banner supporting optional dismiss,
-/// force-update lock, live download progress bar, SHA-256 check status, and
-/// Android "Install unknown apps" permission handoff.
+/// force-update lock, live download progress bar, SHA-256 check status,
+/// localized labels, and Android "Install unknown apps" permission handoff.
 class UpdateBannerCard extends StatelessWidget {
   const UpdateBannerCard({
     super.key,
@@ -26,12 +27,70 @@ class UpdateBannerCard extends StatelessWidget {
   final VoidCallback onDismiss;
   final VoidCallback onOpenPermissionSettings;
 
+  String _statusMessage(BuildContext context) {
+    final l10n = context.l10n;
+    if (progress.stage == UpdateInstallStage.downloading) {
+      if (progress.downloadedBytes <= 0) {
+        return l10n.t('update.connecting', 'Connecting to release server...');
+      }
+      return l10n.t(
+        'update.downloading',
+        'Downloading ${progress.sizeLabel}...',
+        params: {'size': progress.sizeLabel},
+      );
+    }
+    return switch (progress.message) {
+      'checksum_mismatch' => l10n.t(
+          'update.checksumMismatch',
+          'Security checksum mismatch. Please retry the download.',
+        ),
+      'permission_needed' => l10n.t(
+          'update.permissionNeeded',
+          'Allow "Install unknown apps" for Lerno, then tap Install.',
+        ),
+      'launching_installer' => l10n.t(
+          'update.launchingInstaller',
+          'Opening Android installer — tap Update once to keep all data.',
+        ),
+      'confirm_installer' => l10n.t(
+          'update.confirmInstaller',
+          'Confirm once in Android installer to finish updating.',
+        ),
+      'timeout' => l10n.t(
+          'update.timeout',
+          'Connection timed out. Please retry.',
+        ),
+      'offline' => l10n.t(
+          'update.offline',
+          'No internet connection. Please reconnect and retry.',
+        ),
+      'download_failed' => l10n.t(
+          'update.downloadFailed',
+          'Could not download update right now. Please retry.',
+        ),
+      'Verifying SHA-256 checksum...' => l10n.t(
+          'update.verifyingLong',
+          'Verifying security checksum...',
+        ),
+      _ => progress.stage == UpdateInstallStage.verifying
+          ? l10n.t('update.verifyingLong', 'Verifying security checksum...')
+          : (progress.stage == UpdateInstallStage.failed
+              ? l10n.t(
+                  'update.downloadFailed',
+                  'Could not download update right now. Please retry.',
+                )
+              : ''),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final busy = progress.stage == UpdateInstallStage.downloading ||
         progress.stage == UpdateInstallStage.verifying;
     final needsPerm = progress.stage == UpdateInstallStage.permissionNeeded;
     final failed = progress.stage == UpdateInstallStage.failed;
+    final statusMsg = _statusMessage(context);
 
     return GlassSurface(
       borderRadius: 22,
@@ -67,14 +126,21 @@ class UpdateBannerCard extends StatelessWidget {
                   children: [
                     Text(
                       info.forceUpdate
-                          ? 'Required Update Available'
-                          : 'New Update Available',
+                          ? l10n.t(
+                              'update.requiredAvailable',
+                              'Required Update Available',
+                            )
+                          : l10n.t(
+                              'update.newAvailable',
+                              'New Update Available',
+                            ),
                       style: context.textStyles.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(
                       info.displayVersion,
+                      textDirection: TextDirection.ltr,
                       style: context.textStyles.labelSmall?.copyWith(
                         color: context.colors.primary,
                         fontWeight: FontWeight.w600,
@@ -85,7 +151,7 @@ class UpdateBannerCard extends StatelessWidget {
               ),
               if (!info.forceUpdate && !busy)
                 IconButton(
-                  tooltip: 'Later',
+                  tooltip: l10n.t('profile.later', 'Later'),
                   visualDensity: VisualDensity.compact,
                   onPressed: onDismiss,
                   icon: Icon(
@@ -124,17 +190,16 @@ class UpdateBannerCard extends StatelessWidget {
               ),
               const SizedBox(height: 5),
             ],
-            Text(
-              progress.stage == UpdateInstallStage.downloading
-                  ? 'Downloading ${progress.sizeLabel}...'
-                  : (progress.message ?? ''),
-              style: context.textStyles.labelSmall?.copyWith(
-                color: failed
-                    ? context.colors.error
-                    : context.glass.textSecondary,
-                fontWeight: FontWeight.w600,
+            if (statusMsg.isNotEmpty)
+              Text(
+                statusMsg,
+                style: context.textStyles.labelSmall?.copyWith(
+                  color: failed
+                      ? context.colors.error
+                      : context.glass.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
           ],
           const SizedBox(height: 10),
           if (needsPerm)
@@ -142,7 +207,7 @@ class UpdateBannerCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: PrimaryButton(
-                    label: 'Open Settings',
+                    label: l10n.t('update.openSettings', 'Open Settings'),
                     icon: CupertinoIcons.settings,
                     onPressed: onOpenPermissionSettings,
                   ),
@@ -150,7 +215,7 @@ class UpdateBannerCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 TextButton(
                   onPressed: onUpdatePressed,
-                  child: const Text('Install'),
+                  child: Text(l10n.t('update.install', 'Install')),
                 ),
               ],
             )
@@ -158,18 +223,21 @@ class UpdateBannerCard extends StatelessWidget {
             PrimaryButton(
               label: busy
                   ? (progress.stage == UpdateInstallStage.verifying
-                      ? 'Verifying...'
-                      : 'Downloading...')
+                      ? l10n.t('update.verifying', 'Verifying...')
+                      : l10n.t('update.downloadingShort', 'Downloading...'))
                   : failed
-                      ? 'Retry Update'
-                      : 'Update Now',
+                      ? l10n.t('update.retry', 'Retry Update')
+                      : l10n.t('update.updateNow', 'Update Now'),
               icon: CupertinoIcons.arrow_down_to_line,
               isLoading: busy,
               onPressed: busy ? null : onUpdatePressed,
             ),
           const SizedBox(height: 5),
           Text(
-            'Your data stays intact. Android asks one tap to confirm install.',
+            l10n.t(
+              'update.hint',
+              'Your data stays intact. Android asks one tap to confirm install.',
+            ),
             style: context.textStyles.labelSmall?.copyWith(fontSize: 10.5),
           ),
         ],

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/auth_text_field.dart';
 import '../../../core/widgets/glass_surface.dart';
@@ -71,6 +72,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final firestore = context.read<FirestoreService>();
     final authService = context.read<AuthService>();
     final messenger = ScaffoldMessenger.of(context);
+    final l10n = context.readL10n;
     setState(() => _saving = true);
     try {
       await authService.updateDisplayName(_nameController.text);
@@ -88,14 +90,22 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       );
       if (mounted) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('Profile & directory synced.')),
+          SnackBar(
+            content: Text(
+              l10n.t('edit.savedMsg', 'Profile & directory synced.'),
+            ),
+          ),
         );
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
         messenger.showSnackBar(
-          SnackBar(content: Text('Could not update profile: $e')),
+          SnackBar(
+            content: Text(
+              l10n.t('edit.saveError', 'Could not update profile.'),
+            ),
+          ),
         );
       }
     } finally {
@@ -105,6 +115,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: AmbientBackdrop(
@@ -121,7 +132,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       icon: const Icon(CupertinoIcons.chevron_back),
                     ),
                     Text(
-                      'Edit Profile',
+                      l10n.t('edit.title', 'Edit Profile'),
                       style: context.textStyles.headlineMedium,
                     ),
                   ],
@@ -135,12 +146,15 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     children: [
                       AuthTextField(
                         controller: _nameController,
-                        label: 'Full name *',
+                        label: l10n.t('edit.fullName', 'Full name *'),
                         prefixIcon: CupertinoIcons.person,
                         textCapitalization: TextCapitalization.words,
                         validator: (v) {
                           if ((v?.trim().length ?? 0) < 2) {
-                            return 'Enter your full name.';
+                            return l10n.t(
+                              'edit.fullNameError',
+                              'Enter your full name.',
+                            );
                           }
                           return null;
                         },
@@ -148,14 +162,17 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       const SizedBox(height: 12),
                       AuthTextField(
                         controller: _phoneController,
-                        label: 'Phone number * (private)',
+                        label: l10n.t('edit.phone', 'Phone number * (private)'),
                         hint: '+91 98765 43210',
                         prefixIcon: CupertinoIcons.phone,
                         keyboardType: TextInputType.phone,
                         validator: (v) {
                           final clean = _normalizePhone(v ?? '');
                           if (!AppConstants.phoneDigitsRegex.hasMatch(clean)) {
-                            return 'Enter a valid 10–15 digit phone number.';
+                            return l10n.t(
+                              'edit.phoneError',
+                              'Enter a valid 10–15 digit phone number.',
+                            );
                           }
                           return null;
                         },
@@ -167,8 +184,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             child: DropdownButtonFormField<String>(
                               initialValue: _grade,
                               isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Class *',
+                              decoration: InputDecoration(
+                                labelText: l10n.t('edit.class', 'Class *'),
                               ),
                               items: AppConstants.gradeOptions
                                   .map(
@@ -191,8 +208,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             child: DropdownButtonFormField<String>(
                               initialValue: _board,
                               isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Board *',
+                              decoration: InputDecoration(
+                                labelText: l10n.t('edit.board', 'Board *'),
                               ),
                               items: AppConstants.boardOptions
                                   .map(
@@ -215,9 +232,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                         initialValue: _section,
-                        decoration: const InputDecoration(
-                          labelText: 'Stream / Section',
-                          prefixIcon: Icon(CupertinoIcons.layers, size: 17),
+                        decoration: InputDecoration(
+                          labelText: l10n.t('edit.stream', 'Stream / Section'),
+                          prefixIcon: const Icon(CupertinoIcons.layers, size: 17),
                         ),
                         items: AppConstants.sectionOptions
                             .map(
@@ -234,7 +251,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           Expanded(
                             child: AuthTextField(
                               controller: _schoolController,
-                              label: 'School (optional)',
+                              label: l10n.t('edit.school', 'School (optional)'),
                               textCapitalization: TextCapitalization.words,
                             ),
                           ),
@@ -242,7 +259,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           Expanded(
                             child: AuthTextField(
                               controller: _cityController,
-                              label: 'City (optional)',
+                              label: l10n.t('edit.city', 'City (optional)'),
                               textCapitalization: TextCapitalization.words,
                             ),
                           ),
@@ -251,15 +268,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       const SizedBox(height: 12),
                       AuthTextField(
                         controller: _goalController,
-                        label: 'Study goal',
-                        hint: 'Optional motivational focus',
+                        label: l10n.t('edit.goal', 'Study goal'),
+                        hint: l10n.t(
+                          'edit.goalHint',
+                          'Optional motivational focus',
+                        ),
                         prefixIcon: CupertinoIcons.flag,
                         maxLines: 2,
                         textInputAction: TextInputAction.done,
                       ),
                       const SizedBox(height: 20),
                       PrimaryButton(
-                        label: 'Save Changes',
+                        label: l10n.t('edit.saveChanges', 'Save Changes'),
                         isLoading: _saving,
                         onPressed: _save,
                       ),

@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_subjects.dart';
+import '../../../core/l10n/app_strings.dart';
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/press_scale.dart';
@@ -22,6 +24,7 @@ class StudyScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final firestore = context.read<FirestoreService>();
+    final l10n = context.l10n;
     final bottomClearance =
         MediaQuery.paddingOf(context).bottom + AppConstants.bottomNavContentClearance;
 
@@ -49,12 +52,15 @@ class StudyScreen extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Study',
+                              l10n.t('study.title', 'Study'),
                               style: context.textStyles.displayMedium,
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Subjects, chapter tracking & personal notes.',
+                              l10n.t(
+                                'study.subtitle',
+                                'Subjects, chapter tracking & personal notes.',
+                              ),
                               style: context.textStyles.bodyMedium,
                             ),
                           ],
@@ -87,7 +93,7 @@ class StudyScreen extends StatelessWidget {
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                'Notes',
+                                l10n.t('study.notes', 'Notes'),
                                 style: TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w600,
@@ -133,12 +139,18 @@ class StudyScreen extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Interactive Labs',
+                                  l10n.t(
+                                    'study.interactiveLabs',
+                                    'Interactive Labs',
+                                  ),
                                   style: context.textStyles.titleMedium,
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  'Simulations & step-by-step derivations',
+                                  l10n.t(
+                                    'study.interactiveLabsSub',
+                                    'Simulations & step-by-step derivations',
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: context.textStyles.bodySmall,
@@ -208,7 +220,11 @@ class StudyScreen extends StatelessWidget {
                                       children: [
                                         Expanded(
                                           child: Text(
-                                            subject.name,
+                                            AppStrings.subjectName(
+                                              subject.id,
+                                              l10n.languageCode,
+                                              subject.name,
+                                            ),
                                             style: context.textStyles.titleMedium,
                                           ),
                                         ),
@@ -224,7 +240,11 @@ class StudyScreen extends StatelessWidget {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      subject.tagline,
+                                      AppStrings.subjectTagline(
+                                        subject.id,
+                                        l10n.languageCode,
+                                        subject.tagline,
+                                      ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: context.textStyles.bodySmall,
@@ -243,7 +263,14 @@ class StudyScreen extends StatelessWidget {
                                     ),
                                     const SizedBox(height: 5),
                                     Text(
-                                      '$completed of $total chapters completed',
+                                      l10n.t(
+                                        'study.chaptersCompleted',
+                                        '$completed of $total chapters completed',
+                                        params: {
+                                          'done': '$completed',
+                                          'total': '$total',
+                                        },
+                                      ),
                                       style: context.textStyles.labelSmall,
                                     ),
                                   ],

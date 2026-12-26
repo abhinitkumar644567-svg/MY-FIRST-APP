@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_subjects.dart';
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/press_scale.dart';
@@ -76,7 +77,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _initStreams(widget.profile.uid);
     _loadSeenTimestamp();
-    _checkForAppUpdate();
+    // Always bypass stale resume cooldown on cold app entry / Home load.
+    _checkForAppUpdate(force: true);
   }
 
   @override
@@ -98,14 +100,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _checkForAppUpdate();
+      _checkForAppUpdate(force: false);
     }
   }
 
-  Future<void> _checkForAppUpdate() async {
-    final update = await _updateService.checkForUpdate();
-    if (!mounted || update == null) return;
-    setState(() => _availableUpdate = update);
+  Future<void> _checkForAppUpdate({bool force = false}) async {
+    final result = await _updateService.checkForUpdateDetailed(force: force);
+    if (!mounted) return;
+    if (result.hasUpdate && result.info != null) {
+      setState(() {
+        _availableUpdate = result.info;
+        _updateProgress = const UpdateProgress(stage: UpdateInstallStage.idle);
+      });
+    } else if (result.status == UpdateCheckStatus.upToDate &&
+        _availableUpdate != null) {
+      setState(() => _availableUpdate = null);
+    }
   }
 
   Future<void> _startInAppUpdate() async {
@@ -160,12 +170,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Announcements',
+                    sheetContext.t('home.announcements', 'Announcements'),
                     style: sheetContext.textStyles.headlineMedium,
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Latest notices from AARTAV.',
+                    sheetContext.t(
+                      'home.announcementsSub',
+                      'Latest notices from Lerno & AARTAV.',
+                    ),
                     style: sheetContext.textStyles.bodySmall,
                   ),
                   const SizedBox(height: 16),
@@ -173,7 +186,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     child: announcements.isEmpty
                         ? Center(
                             child: Text(
-                              'No announcements right now.',
+                              sheetContext.t(
+                                'home.noAnnouncements',
+                                'No announcements right now.',
+                              ),
                               style: sheetContext.textStyles.bodyMedium,
                             ),
                           )
@@ -383,14 +399,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'Quick Math Test',
+                    context.t('home.quickMathTest', 'Quick Math Test'),
                     style: context.textStyles.titleSmall?.copyWith(
                       fontSize: compact ? 13.5 : 14.5,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   Text(
-                    'Fast mental math practice',
+                    context.t(
+                      'home.quickMathTestSub',
+                      'Fast mental math practice',
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: context.textStyles.bodySmall?.copyWith(
@@ -633,7 +652,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     totalChapters: totalChapters,
                                   ),
                                   const SizedBox(height: 24),
-                                  const SectionHeader(title: 'Quick Access'),
+                                  SectionHeader(
+                                    title: context.t(
+                                      'home.quickAccess',
+                                      'Quick Access',
+                                    ),
+                                  ),
                                   const SizedBox(height: 12),
                                   QuickAccessGrid(
                                     onTestsTap: _openTestsPage,
@@ -645,8 +669,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   _buildQuickMathTestButton(),
                                   const SizedBox(height: 26),
                                   SectionHeader(
-                                    title: 'Continue Learning',
-                                    actionLabel: 'Study Hub',
+                                    title: context.t(
+                                      'home.continueLearning',
+                                      'Continue Learning',
+                                    ),
+                                    actionLabel: context.t(
+                                      'home.studyHub',
+                                      'Study Hub',
+                                    ),
                                     onAction: () => widget.onNavigateTab(2),
                                   ),
                                   const SizedBox(height: 12),
@@ -659,7 +689,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       onSubjectTap: _openSubject,
                                     ),
                                   const SizedBox(height: 26),
-                                  const SectionHeader(title: 'Subjects'),
+                                  SectionHeader(
+                                    title: context.t(
+                                      'home.subjects',
+                                      'Subjects',
+                                    ),
+                                  ),
                                   const SizedBox(height: 12),
                                   SubjectsGrid(
                                     progressMap: progressMap,
@@ -668,8 +703,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   if (tests.isNotEmpty) ...[
                                     const SizedBox(height: 26),
                                     SectionHeader(
-                                      title: 'Upcoming Tests',
-                                      actionLabel: 'See all',
+                                      title: context.t(
+                                        'home.upcomingTests',
+                                        'Upcoming Tests',
+                                      ),
+                                      actionLabel: context.t(
+                                        'home.seeAll',
+                                        'See all',
+                                      ),
                                       onAction: _openTestsPage,
                                     ),
                                     const SizedBox(height: 12),
@@ -683,8 +724,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   ],
                                   if (activity.isNotEmpty) ...[
                                     const SizedBox(height: 26),
-                                    const SectionHeader(
-                                      title: 'Recent Activity',
+                                    SectionHeader(
+                                      title: context.t(
+                                        'home.recentActivity',
+                                        'Recent Activity',
+                                      ),
                                     ),
                                     const SizedBox(height: 12),
                                     RecentActivitySection(items: activity),
@@ -692,8 +736,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   if (announcements.isNotEmpty) ...[
                                     const SizedBox(height: 26),
                                     SectionHeader(
-                                      title: 'Announcements',
-                                      actionLabel: 'View all',
+                                      title: context.t(
+                                        'home.announcements',
+                                        'Announcements',
+                                      ),
+                                      actionLabel: context.t(
+                                        'home.viewAll',
+                                        'View all',
+                                      ),
                                       onAction: () => _openAnnouncementsSheet(
                                         announcements,
                                       ),
@@ -708,8 +758,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   ],
                                   if (resources.isNotEmpty) ...[
                                     const SizedBox(height: 26),
-                                    const SectionHeader(
-                                      title: 'Recommended Study Resources',
+                                    SectionHeader(
+                                      title: context.t(
+                                        'home.recommendedResources',
+                                        'Recommended Study Resources',
+                                      ),
                                     ),
                                     const SizedBox(height: 12),
                                     RecommendedResourcesSection(

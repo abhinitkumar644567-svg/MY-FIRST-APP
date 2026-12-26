@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 
@@ -17,11 +18,11 @@ class ClassSelectorBar extends StatelessWidget {
 
   static const List<int> classes = [9, 10, 11, 12];
 
-  String _label(int level) => switch (level) {
-        9 => '9th',
-        10 => '10th',
-        11 => '11th',
-        _ => '12th',
+  String _label(BuildContext context, int level) => switch (level) {
+        9 => context.t('sim.classLabel9', '9th'),
+        10 => context.t('sim.classLabel10', '10th'),
+        11 => context.t('sim.classLabel11', '11th'),
+        _ => context.t('sim.classLabel12', '12th'),
       };
 
   @override
@@ -33,7 +34,7 @@ class ClassSelectorBar extends StatelessWidget {
       borderRadius: 20,
       padding: const EdgeInsets.all(4),
       child: SizedBox(
-        height: 40,
+        height: 44,
         child: Stack(
           children: [
             AnimatedAlign(
@@ -67,17 +68,25 @@ class ClassSelectorBar extends StatelessWidget {
                     behavior: HitTestBehavior.opaque,
                     onTap: () => onSelected(level),
                     child: Center(
-                      child: AnimatedDefaultTextStyle(
-                        duration: const Duration(milliseconds: 200),
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight:
-                              isSelected ? FontWeight.w700 : FontWeight.w600,
-                          color: isSelected
-                              ? Colors.white
-                              : context.glass.textSecondary,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: AnimatedDefaultTextStyle(
+                            duration: const Duration(milliseconds: 200),
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              height: 1.38,
+                              fontWeight: isSelected
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: isSelected
+                                  ? Colors.white
+                                  : context.glass.textSecondary,
+                            ),
+                            child: Text(_label(context, level), maxLines: 1),
+                          ),
                         ),
-                        child: Text(_label(level)),
                       ),
                     ),
                   ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'core/constants/app_constants.dart';
+import 'core/l10n/locale_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
 import 'features/auth/screens/auth_gate.dart';
@@ -19,9 +20,11 @@ class NtpsStudyHubApp extends StatefulWidget {
     super.key,
     required this.themeProvider,
     required this.firebaseReady,
+    this.localeProvider,
   });
 
   final ThemeProvider themeProvider;
+  final LocaleProvider? localeProvider;
   final bool firebaseReady;
 
   @override
@@ -36,10 +39,15 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
   AuthService? _authService;
   LocalPreviewFirestoreService? _previewFirestore;
   LocalPreviewAuthService? _previewAuth;
+  LocaleProvider? _fallbackLocaleProvider;
+
+  LocaleProvider get _localeProvider =>
+      widget.localeProvider ?? (_fallbackLocaleProvider ??= LocaleProvider());
 
   @override
   void dispose() {
     _previewFirestore?.dispose();
+    _fallbackLocaleProvider?.dispose();
     super.dispose();
   }
 
@@ -60,6 +68,7 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
   Widget build(BuildContext context) {
     final baseProviders = [
       ChangeNotifierProvider<ThemeProvider>.value(value: widget.themeProvider),
+      ChangeNotifierProvider<LocaleProvider>.value(value: _localeProvider),
     ];
 
     if (AppConstants.deferAuth) {
@@ -79,13 +88,14 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
             ),
           ),
         ],
-        child: Consumer<ThemeProvider>(
-          builder: (context, theme, _) {
+        child: Consumer2<ThemeProvider, LocaleProvider>(
+          builder: (context, theme, l10n, _) {
             return MaterialApp(
               title: AppConstants.appName,
               debugShowCheckedModeBanner: false,
-              theme: AppTheme.light(),
-              darkTheme: AppTheme.dark(),
+              locale: l10n.locale,
+              theme: AppTheme.light(isHindi: l10n.isHindi),
+              darkTheme: AppTheme.dark(isHindi: l10n.isHindi),
               themeMode: theme.themeMode,
               themeAnimationDuration: const Duration(milliseconds: 280),
               themeAnimationCurve: Curves.easeOutCubic,
@@ -111,13 +121,14 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
     if (!_firebaseReady) {
       return MultiProvider(
         providers: baseProviders,
-        child: Consumer<ThemeProvider>(
-          builder: (context, theme, _) {
+        child: Consumer2<ThemeProvider, LocaleProvider>(
+          builder: (context, theme, l10n, _) {
             return MaterialApp(
               title: AppConstants.appName,
               debugShowCheckedModeBanner: false,
-              theme: AppTheme.light(),
-              darkTheme: AppTheme.dark(),
+              locale: l10n.locale,
+              theme: AppTheme.light(isHindi: l10n.isHindi),
+              darkTheme: AppTheme.dark(isHindi: l10n.isHindi),
               themeMode: theme.themeMode,
               themeAnimationDuration: const Duration(milliseconds: 280),
               themeAnimationCurve: Curves.easeOutCubic,
@@ -144,13 +155,14 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
           ),
         ),
       ],
-      child: Consumer<ThemeProvider>(
-        builder: (context, theme, _) {
+      child: Consumer2<ThemeProvider, LocaleProvider>(
+        builder: (context, theme, l10n, _) {
           return MaterialApp(
             title: AppConstants.appName,
             debugShowCheckedModeBanner: false,
-            theme: AppTheme.light(),
-            darkTheme: AppTheme.dark(),
+            locale: l10n.locale,
+            theme: AppTheme.light(isHindi: l10n.isHindi),
+            darkTheme: AppTheme.dark(isHindi: l10n.isHindi),
             themeMode: theme.themeMode,
             themeAnimationDuration: const Duration(milliseconds: 280),
             themeAnimationCurve: Curves.easeOutCubic,

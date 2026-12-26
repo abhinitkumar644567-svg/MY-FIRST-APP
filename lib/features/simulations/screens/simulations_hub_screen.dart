@@ -4,6 +4,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/l10n/app_strings.dart';
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/app_notifier.dart';
 import '../../../core/widgets/glass_surface.dart';
@@ -105,13 +107,14 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
+        final l10n = context.readL10n;
         AppNotifier.showOnce(
           context,
           key: 'sim_catalog_load',
           isError: true,
           message: AppNotifier.sanitizeErrorMessage(
             e,
-            fallback: 'Could not load labs right now.',
+            fallback: l10n.t('sim.loadError', 'Could not load labs right now.'),
           ),
         );
       }
@@ -125,6 +128,7 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final activeSubject = _activeSubject;
     final filtered = SimulationsRepository.filter(
       items: _allItems,
@@ -152,13 +156,13 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
                       child: Row(
                         children: [
                           IconButton(
-                            tooltip: 'Back',
+                            tooltip: l10n.t('common.back', 'Back'),
                             onPressed: () => Navigator.of(context).pop(),
                             icon: const Icon(CupertinoIcons.chevron_back),
                           ),
                           Expanded(
                             child: Text(
-                              'Interactive Labs',
+                              l10n.t('sim.title', 'Interactive Labs'),
                               style: context.textStyles.headlineMedium,
                             ),
                           ),
@@ -221,7 +225,11 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      subj.label,
+                                      AppStrings.subjectShort(
+                                        subj.id,
+                                        l10n.languageCode,
+                                        subj.label,
+                                      ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -249,14 +257,14 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
                         child: Row(
                           children: [
                             _FilterPill(
-                              label: 'All',
+                              label: l10n.t('sim.filterAll', 'All'),
                               selected: _typeFilter == null,
                               accent: activeSubject.accent,
                               onTap: () => setState(() => _typeFilter = null),
                             ),
                             const SizedBox(width: 8),
                             _FilterPill(
-                              label: 'Labs & PhET',
+                              label: l10n.t('sim.filterPhet', 'Labs & PhET'),
                               selected: _typeFilter == SimulationType.phet,
                               accent: activeSubject.accent,
                               onTap: () => setState(
@@ -265,7 +273,10 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
                             ),
                             const SizedBox(width: 8),
                             _FilterPill(
-                              label: 'Derivations',
+                              label: l10n.t(
+                                'sim.filterDerivations',
+                                'Derivations',
+                              ),
                               selected: _typeFilter ==
                                   SimulationType.interactiveDerivation,
                               accent: activeSubject.accent,
@@ -347,7 +358,10 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
                                                       CrossAxisAlignment.start,
                                                   children: [
                                                     Text(
-                                                      item.title,
+                                                      AppStrings.simulationTitle(
+                                                        item,
+                                                        l10n.languageCode,
+                                                      ),
                                                       maxLines: 2,
                                                       overflow:
                                                           TextOverflow.ellipsis,
@@ -359,7 +373,11 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
                                                     ),
                                                     const SizedBox(height: 2),
                                                     Text(
-                                                      item.subtitle,
+                                                      AppStrings
+                                                          .simulationSubtitle(
+                                                        item,
+                                                        l10n.languageCode,
+                                                      ),
                                                       maxLines: 1,
                                                       overflow:
                                                           TextOverflow.ellipsis,
@@ -393,6 +411,12 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
   }
 
   Widget _buildComingSoon(BuildContext context, _SimSubjectSpec subject) {
+    final l10n = context.l10n;
+    final subjectLabel = AppStrings.subjectName(
+      subject.id,
+      l10n.languageCode,
+      subject.label,
+    );
     return ListView(
       physics: const ClampingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
@@ -413,12 +437,23 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
               ),
               const SizedBox(height: 14),
               Text(
-                'Class ${_selectedClass}th ${subject.label}',
+                l10n.t(
+                  'sim.comingSoonTitle',
+                  'Class ${_selectedClass}th ${subject.label}',
+                  params: {
+                    'level': '$_selectedClass',
+                    'subject': subjectLabel,
+                  },
+                ),
                 style: context.textStyles.headlineSmall,
               ),
               const SizedBox(height: 6),
               Text(
-                'Interactive labs for Class ${_selectedClass}th are coming soon.',
+                l10n.t(
+                  'sim.comingSoonBody',
+                  'Interactive labs for Class ${_selectedClass}th are coming soon.',
+                  params: {'level': '$_selectedClass'},
+                ),
                 textAlign: TextAlign.center,
                 style: context.textStyles.bodySmall,
               ),
@@ -426,7 +461,9 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
               FilledButton(
                 onPressed: () => setState(() => _selectedClass = 12),
                 style: FilledButton.styleFrom(backgroundColor: subject.accent),
-                child: const Text('Explore Class 12th'),
+                child: Text(
+                  l10n.t('sim.exploreClass12', 'Explore Class 12th'),
+                ),
               ),
             ],
           ),
@@ -440,7 +477,7 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Text(
-          'No labs found in this section yet.',
+          context.t('sim.empty', 'No labs found in this section yet.'),
           style: context.textStyles.bodyMedium,
         ),
       ),

@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/press_scale.dart';
@@ -25,31 +26,32 @@ class QuickAccessGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final shortcuts = [
       _ShortcutSpec(
-        title: 'Online Tests',
-        subtitle: 'Mock exams & results',
+        title: l10n.t('home.onlineTests', 'Online Tests'),
+        subtitle: l10n.t('home.onlineTestsSub', 'Mock exams & results'),
         icon: CupertinoIcons.doc_checkmark_fill,
         accent: AppColors.lightAccent,
         onTap: onTestsTap,
       ),
       _ShortcutSpec(
-        title: 'Study Materials',
-        subtitle: 'Chapters & guides',
+        title: l10n.t('home.studyMaterials', 'Study Materials'),
+        subtitle: l10n.t('home.studyMaterialsSub', 'Chapters & guides'),
         icon: CupertinoIcons.book_fill,
         accent: AppColors.chemistry,
         onTap: onStudyTap,
       ),
       _ShortcutSpec(
-        title: 'Notes',
-        subtitle: 'Saved summaries',
+        title: l10n.t('home.notes', 'Notes'),
+        subtitle: l10n.t('home.notesSub', 'Saved summaries'),
         icon: CupertinoIcons.square_pencil_fill,
         accent: AppColors.hindi,
         onTap: onNotesTap,
       ),
       _ShortcutSpec(
         title: 'AARTAV AI',
-        subtitle: 'Ask doubts anytime',
+        subtitle: l10n.t('home.aiSub', 'Ask doubts anytime'),
         icon: CupertinoIcons.sparkles,
         accent: AppColors.mathematics,
         onTap: onAiTap,

@@ -7,9 +7,11 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_subjects.dart';
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/app_notifier.dart';
 import '../../../core/widgets/glass_surface.dart';
+import '../../../core/widgets/math_renderer.dart';
 import '../../../core/widgets/ntps_logo.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../models/ai_quota.dart';
@@ -314,7 +316,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'AARTAV AI Settings',
+                      sheetCtx.t('ai.settingsTitle', 'AARTAV AI Settings'),
                       style: sheetCtx.textStyles.headlineMedium,
                     ),
                     const SizedBox(height: 6),
@@ -367,7 +369,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                     ),
                     const SizedBox(height: 18),
                     PrimaryButton(
-                      label: 'Save Settings',
+                      label: sheetCtx.t('ai.saveSettings', 'Save Settings'),
                       onPressed: () async {
                         final messenger = ScaffoldMessenger.of(context);
                         await _prefs.saveGeminiApiKey(keyController.text);
@@ -1126,7 +1128,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
   }
 }
 
-/// Lightweight inline renderer supporting **bold** and `code` spans cleanly.
+/// Lightweight inline renderer supporting **bold** and LTR `math/code` spans.
 class _FormattedMessageText extends StatelessWidget {
   const _FormattedMessageText({
     required this.text,
@@ -1154,10 +1156,18 @@ class _FormattedMessageText extends StatelessWidget {
           ),
         );
       } else if (match.group(2) != null) {
+        final rawMath = match.group(2)!;
         spans.add(
-          TextSpan(
-            text: match.group(2),
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: MathFormulaView(
+              formula: rawMath,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: color,
+              scrollable: false,
+            ),
           ),
         );
       }
@@ -1171,7 +1181,7 @@ class _FormattedMessageText extends StatelessWidget {
       TextSpan(
         style: context.textStyles.bodyMedium?.copyWith(
           color: color,
-          height: 1.42,
+          height: 1.45,
         ),
         children: spans,
       ),

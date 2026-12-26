@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_subjects.dart';
+import '../../../core/l10n/app_strings.dart';
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/primary_button.dart';
@@ -75,6 +77,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
   }
 
   Future<void> _claimChapterPoints() async {
+    final l10n = context.readL10n;
     final ok = await _pointsQueue.claimChapterComplete(
       uid: widget.uid,
       subjectId: widget.subject.id,
@@ -85,9 +88,12 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
     if (ok) {
       setState(() => _chapterAlreadyClaimed = true);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            '+100 chapter points earned & queued for Leaderboard!',
+            l10n.t(
+              'subjectDetail.claimedToast',
+              '+100 chapter points earned & queued for Leaderboard!',
+            ),
           ),
         ),
       );
@@ -96,8 +102,17 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
         SnackBar(
           content: Text(
             _chapterAlreadyClaimed
-                ? 'Already claimed for this chapter.'
-                : 'Read actively for at least 60% (${PointsQueueService.minChapterDwellSeconds}s) to unlock +100 pts.',
+                ? l10n.t(
+                    'subjectDetail.alreadyClaimedToast',
+                    'Already claimed for this chapter.',
+                  )
+                : l10n.t(
+                    'subjectDetail.minReadToast',
+                    'Read actively for at least ${PointsQueueService.minChapterDwellSeconds}s to unlock +100 pts.',
+                    params: {
+                      'secs': '${PointsQueueService.minChapterDwellSeconds}',
+                    },
+                  ),
           ),
         ),
       );
@@ -117,6 +132,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
     required int total,
     required String fallbackTopic,
   }) async {
+    final l10n = context.readL10n;
     setState(() => _saving = true);
     try {
       final topic = _topicController.text.trim().isNotEmpty
@@ -130,15 +146,32 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
             lastTopic: topic,
           );
       if (mounted) {
+        final subjectName = AppStrings.subjectName(
+          widget.subject.id,
+          l10n.languageCode,
+          widget.subject.name,
+        );
         setState(() => _draftCompleted = null);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${widget.subject.name} progress saved.')),
+          SnackBar(
+            content: Text(
+              l10n.t(
+                'subjectDetail.progressSaved',
+                '$subjectName progress saved.',
+                params: {'subject': subjectName},
+              ),
+            ),
+          ),
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not save progress: $e')),
+          SnackBar(
+            content: Text(
+              l10n.t('subjectDetail.saveError', 'Could not save progress.'),
+            ),
+          ),
         );
       }
     } finally {
@@ -149,7 +182,18 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
   @override
   Widget build(BuildContext context) {
     final firestore = context.read<FirestoreService>();
+    final l10n = context.l10n;
     final subject = widget.subject;
+    final subjectName = AppStrings.subjectName(
+      subject.id,
+      l10n.languageCode,
+      subject.name,
+    );
+    final subjectTagline = AppStrings.subjectTagline(
+      subject.id,
+      l10n.languageCode,
+      subject.tagline,
+    );
     final accent = context.isDark
         ? Color.lerp(subject.accentColor, Colors.white, 0.2)!
         : subject.accentColor;
@@ -195,7 +239,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                       ),
                       Expanded(
                         child: Text(
-                          subject.name,
+                          subjectName,
                           style: context.textStyles.titleLarge,
                         ),
                       ),
@@ -216,14 +260,14 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                           color: accent,
                         ),
                         label: Text(
-                          'Notes',
+                          l10n.t('study.notes', 'Notes'),
                           style: TextStyle(color: accent),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  // Active dwell anti-cheat +100 pts card
+                  // Active dwell +100 pts card
                   GlassSurface(
                     borderRadius: 22,
                     padding: const EdgeInsets.all(16),
@@ -243,8 +287,19 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                             Expanded(
                               child: Text(
                                 _chapterAlreadyClaimed
-                                    ? 'Chapter +100 pts Claimed'
-                                    : 'Active Study Timer ($_activeDwellSeconds/${PointsQueueService.defaultChapterTargetSeconds}s)',
+                                    ? l10n.t(
+                                        'subjectDetail.claimedTitle',
+                                        'Chapter +100 pts Claimed',
+                                      )
+                                    : l10n.t(
+                                        'subjectDetail.timerTitle',
+                                        'Active Study Timer ($_activeDwellSeconds/${PointsQueueService.defaultChapterTargetSeconds}s)',
+                                        params: {
+                                          'secs': '$_activeDwellSeconds',
+                                          'target':
+                                              '${PointsQueueService.defaultChapterTargetSeconds}',
+                                        },
+                                      ),
                                 style: context.textStyles.titleSmall,
                               ),
                             ),
@@ -279,10 +334,23 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                             Expanded(
                               child: Text(
                                 _chapterAlreadyClaimed
-                                    ? 'Anti-cheat verified · Duplicate claims blocked.'
+                                    ? l10n.t(
+                                        'subjectDetail.claimedSub',
+                                        'Verified · Already claimed for this chapter.',
+                                      )
                                     : canClaimChapter
-                                        ? 'Active dwell threshold met! Claim your reward.'
-                                        : 'Stay active ≥ 60% (${PointsQueueService.minChapterDwellSeconds}s) to unlock +100 pts.',
+                                        ? l10n.t(
+                                            'subjectDetail.readySub',
+                                            'Active reading goal met! Claim your reward.',
+                                          )
+                                        : l10n.t(
+                                            'subjectDetail.waitingSub',
+                                            'Stay active for at least ${PointsQueueService.minChapterDwellSeconds}s to unlock +100 pts.',
+                                            params: {
+                                              'secs':
+                                                  '${PointsQueueService.minChapterDwellSeconds}',
+                                            },
+                                          ),
                                 style: context.textStyles.labelSmall,
                               ),
                             ),
@@ -295,7 +363,12 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                                 backgroundColor: context.glass.success,
                               ),
                               child: Text(
-                                _chapterAlreadyClaimed ? 'Claimed' : '+100 pts',
+                                _chapterAlreadyClaimed
+                                    ? l10n.t(
+                                        'subjectDetail.claimedBtn',
+                                        'Claimed',
+                                      )
+                                    : '+100 pts',
                               ),
                             ),
                           ],
@@ -329,11 +402,11 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    subject.name,
+                                    subjectName,
                                     style: context.textStyles.headlineMedium,
                                   ),
                                   Text(
-                                    subject.tagline,
+                                    subjectTagline,
                                     style: context.textStyles.bodySmall,
                                   ),
                                 ],
@@ -345,7 +418,10 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                         Row(
                           children: [
                             Text(
-                              'Chapters Completed',
+                              l10n.t(
+                                'subjectDetail.chaptersDoneLabel',
+                                'Chapters Completed',
+                              ),
                               style: context.textStyles.labelMedium,
                             ),
                             const Spacer(),
@@ -383,7 +459,14 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                             Expanded(
                               child: Center(
                                 child: Text(
-                                  '$completed / $total chapters',
+                                  l10n.t(
+                                    'subjectDetail.chaptersRatio',
+                                    '$completed / $total chapters',
+                                    params: {
+                                      'done': '$completed',
+                                      'total': '$total',
+                                    },
+                                  ),
                                   style: context.textStyles.titleMedium,
                                 ),
                               ),
@@ -402,7 +485,10 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                         TextField(
                           controller: _topicController,
                           decoration: InputDecoration(
-                            labelText: 'Current chapter or topic',
+                            labelText: l10n.t(
+                              'subjectDetail.topicLabel',
+                              'Current chapter or topic',
+                            ),
                             hintText: currentTopic,
                             prefixIcon: const Icon(
                               CupertinoIcons.bookmark,
@@ -412,7 +498,10 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                         ),
                         const SizedBox(height: 16),
                         PrimaryButton(
-                          label: 'Save Progress',
+                          label: l10n.t(
+                            'subjectDetail.saveProgress',
+                            'Save Progress',
+                          ),
                           isLoading: _saving,
                           backgroundColor: subject.accentColor,
                           onPressed: () => _saveProgress(
@@ -426,7 +515,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                   ),
                   const SizedBox(height: 24),
                   Text(
-                    'Core Syllabus Areas',
+                    l10n.t('subjectDetail.coreAreas', 'Core Syllabus Areas'),
                     style: context.textStyles.titleLarge,
                   ),
                   const SizedBox(height: 12),
@@ -438,42 +527,52 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                     ),
                     child: Column(
                       children: List.generate(subject.focusAreas.length, (i) {
+                        // Fixed syllabus topic titles stay unchanged across modes
                         final area = subject.focusAreas[i];
                         return Column(
                           children: [
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              dense: true,
-                              leading: CircleAvatar(
-                                radius: 14,
-                                backgroundColor: subject.accentColor
-                                    .withValues(alpha: 0.12),
-                                child: Text(
-                                  '${i + 1}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: accent,
+                            Material(
+                              type: MaterialType.transparency,
+                              child: ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                dense: true,
+                                leading: CircleAvatar(
+                                  radius: 14,
+                                  backgroundColor: subject.accentColor
+                                      .withValues(alpha: 0.12),
+                                  child: Text(
+                                    '${i + 1}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: accent,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              title: Text(
-                                area,
-                                style: context.textStyles.bodyLarge?.copyWith(
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              onTap: () {
-                                _topicController.text = area;
-                                _activeChapterKey = area;
-                                _activeDwellSeconds = 0;
-                                _checkClaimed();
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text('Selected chapter: $area'),
+                                title: Text(
+                                  area,
+                                  style: context.textStyles.bodyLarge?.copyWith(
+                                    fontWeight: FontWeight.w500,
                                   ),
-                                );
-                              },
+                                ),
+                                onTap: () {
+                                  _topicController.text = area;
+                                  _activeChapterKey = area;
+                                  _activeDwellSeconds = 0;
+                                  _checkClaimed();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        l10n.t(
+                                          'subjectDetail.selectedChapter',
+                                          'Selected chapter: $area',
+                                          params: {'area': area},
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
                             if (i < subject.focusAreas.length - 1)
                               const Divider(),
@@ -484,7 +583,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                   ),
                   const SizedBox(height: 24),
                   Text(
-                    'Subject Resources',
+                    l10n.t('subjectDetail.resources', 'Subject Resources'),
                     style: context.textStyles.titleLarge,
                   ),
                   const SizedBox(height: 12),
@@ -497,7 +596,11 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                           borderRadius: 20,
                           padding: const EdgeInsets.all(16),
                           child: Text(
-                            'No ${subject.name} resources uploaded to Firestore yet.',
+                            l10n.t(
+                              'subjectDetail.noResources',
+                              'No $subjectName resources uploaded yet.',
+                              params: {'subject': subjectName},
+                            ),
                             style: context.textStyles.bodySmall,
                           ),
                         );

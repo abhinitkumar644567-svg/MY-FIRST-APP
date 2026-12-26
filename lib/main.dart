@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'app.dart';
 import 'core/constants/app_constants.dart';
+import 'core/l10n/locale_provider.dart';
 import 'core/theme/theme_provider.dart';
 import 'services/firebase_service.dart';
 import 'services/local_prefs_service.dart';
@@ -37,17 +38,20 @@ Future<void> main() async {
   // Parallel cold-start initialization eliminates sequential startup waterfall.
   final results = await Future.wait<Object>([
     LocalPrefsService.warmUp().then((_) => ThemeProvider.load()),
+    LocalPrefsService.warmUp().then((_) => LocaleProvider.load()),
     AppConstants.deferAuth
         ? Future<bool>.value(false)
         : FirebaseService.initialize(),
   ]);
 
   final themeProvider = results[0] as ThemeProvider;
-  final firebaseReady = results[1] as bool;
+  final localeProvider = results[1] as LocaleProvider;
+  final firebaseReady = results[2] as bool;
 
   runApp(
     NtpsStudyHubApp(
       themeProvider: themeProvider,
+      localeProvider: localeProvider,
       firebaseReady: firebaseReady,
     ),
   );

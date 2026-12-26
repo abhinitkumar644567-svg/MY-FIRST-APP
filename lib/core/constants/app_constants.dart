@@ -32,6 +32,7 @@ abstract final class AppConstants {
 
   // Local preference keys (existing keys preserved for seamless upgrades)
   static const String themeModeKey = 'ntps_theme_mode';
+  static const String languageCodeKey = 'aartav_language_code';
   static const String rememberLoginKey = 'ntps_remember_login';
   static const String rememberedEmailKey = 'ntps_remembered_email';
   static const String notificationsSeenKey = 'ntps_notifications_seen_at';
@@ -56,12 +57,19 @@ abstract final class AppConstants {
       String.fromEnvironment('NTPS_TEST_ENDPOINT');
   static const String geminiApiKeyEnv = String.fromEnvironment('GEMINI_API_KEY');
 
-  // Remote version.json manifest URL updated by GitHub Actions on commit/release
+  // Remote version.json manifest URLs (checked in order: latest GitHub Release
+  // asset first so manual releases work without committing to main, then main
+  // branch raw manifest, then GitHub Releases REST API tag fallback).
+  static const String githubRepo = 'abhinitkumar644567-svg/MY-FIRST-APP';
   static const String updateManifestUrl = String.fromEnvironment(
     'UPDATE_MANIFEST_URL',
     defaultValue:
-        'https://raw.githubusercontent.com/abhinitkumar644567-svg/MY-FIRST-APP/main/version.json',
+        'https://github.com/abhinitkumar644567-svg/MY-FIRST-APP/releases/latest/download/version.json',
   );
+  static const String updateRawManifestUrl =
+      'https://raw.githubusercontent.com/abhinitkumar644567-svg/MY-FIRST-APP/main/version.json';
+  static const String updateGitHubReleaseApiUrl =
+      'https://api.github.com/repos/abhinitkumar644567-svg/MY-FIRST-APP/releases/latest';
 
   // When built with --dart-define=DEFER_AUTH=true, bypasses Firebase Auth gate
   // so the UI can be previewed in an APK before Firebase is configured.

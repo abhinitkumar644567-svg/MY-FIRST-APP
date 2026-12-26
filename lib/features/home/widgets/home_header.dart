@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ntps_logo.dart';
 import '../../../core/widgets/press_scale.dart';
@@ -22,11 +23,11 @@ class HomeHeader extends StatelessWidget {
   final VoidCallback onNotificationsTap;
   final VoidCallback onProfileTap;
 
-  String get _greeting {
+  String _greeting(BuildContext context) {
     final hour = DateTime.now().hour;
-    if (hour < 12) return 'Good Morning';
-    if (hour < 17) return 'Good Afternoon';
-    return 'Good Evening';
+    if (hour < 12) return context.t('greeting.morning', 'Good Morning');
+    if (hour < 17) return context.t('greeting.afternoon', 'Good Afternoon');
+    return context.t('greeting.evening', 'Good Evening');
   }
 
   @override
@@ -45,7 +46,7 @@ class HomeHeader extends StatelessWidget {
               const AartavWordmark(fontSize: 21),
               const SizedBox(height: 1),
               Text(
-                '$_greeting, ${profile.firstName}',
+                '${_greeting(context)}, ${profile.firstName}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: context.textStyles.labelSmall?.copyWith(

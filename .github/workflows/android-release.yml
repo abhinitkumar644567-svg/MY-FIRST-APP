@@ -1,14 +1,6 @@
-name: Android In-App Auto Release
+name: Android Release (Manual)
 
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - "v*"
-    paths-ignore:
-      - "version.json"
-      - "**.md"
   workflow_dispatch:
     inputs:
       force_update:
@@ -23,6 +15,8 @@ on:
         default: ""
 
 permissions:
+  # Used only by `gh release` to upload release assets on manual dispatch.
+  # This workflow NEVER runs git commit or git push.
   contents: write
 
 concurrency:
@@ -31,10 +25,10 @@ concurrency:
 
 jobs:
   release-apk:
-    name: Build Signed APK, Publish Release & Update version.json
+    name: Build Signed APK, Publish Release & Upload version.json
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    if: github.event_name == 'workflow_dispatch'
 
     steps:
       - name: Checkout repository
@@ -173,17 +167,7 @@ jobs:
             fi
           fi
 
-      - name: Publish GitHub Release with APK asset
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "${{ steps.meta.outputs.tag }}" AARTAV-release.apk \
-            --title "AARTAV ${{ steps.meta.outputs.tag }}" \
-            --notes "${{ steps.meta.outputs.notes }}" \
-            --latest || \
-          gh release upload "${{ steps.meta.outputs.tag }}" AARTAV-release.apk --clobber
-
-      - name: Update & commit version.json manifest
+      - name: Generate version.json manifest (no git commit)
         shell: bash
         env:
           FORCE_UPDATE: ${{ inputs.force_update || 'false' }}
@@ -212,20 +196,29 @@ jobs:
               f.write("\n")
           PY
           cat version.json
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add version.json
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(release): bump version.json to ${{ steps.meta.outputs.tag }} [skip ci]"
-            git pull --rebase origin main
-            git push origin HEAD:main
-          fi
+
+      - name: Publish GitHub Release with APK & version.json assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.meta.outputs.tag }}" AARTAV-release.apk version.json \
+            --title "AARTAV ${{ steps.meta.outputs.tag }}" \
+            --notes "${{ steps.meta.outputs.notes }}" \
+            --latest || \
+          gh release upload "${{ steps.meta.outputs.tag }}" AARTAV-release.apk version.json --clobber
 
       - name: Upload workflow APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: AARTAV-release-apk
           path: AARTAV-release.apk
+          retention-days: 30
+
+      - name: Upload version.json manifest artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AARTAV-version-json
+          path: version.json
           retention-days: 30
 
       - name: Clean up signing keystore from runner

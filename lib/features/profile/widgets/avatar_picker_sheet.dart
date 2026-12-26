@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_avatars.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/press_scale.dart';
@@ -41,11 +42,23 @@ class _AvatarPickerSheetState extends State<AvatarPickerSheet> {
 
   static const _categories = ['All', 'Boy', 'Girl', 'Neutral'];
 
+  String _catLabel(BuildContext context, String cat) => switch (cat) {
+        'Boy' => context.t('avatar.catBoy', 'Boy'),
+        'Girl' => context.t('avatar.catGirl', 'Girl'),
+        'Neutral' => context.t('avatar.catNeutral', 'Neutral'),
+        _ => context.t('avatar.catAll', 'All'),
+      };
+
   Future<void> _selectBundled(AvatarPreset preset) async {
     if (_saving) return;
+    final l10n = context.readL10n;
     setState(() {
       _saving = true;
-      _statusMessage = 'Saving ${preset.label}...';
+      _statusMessage = l10n.t(
+        'avatar.saving',
+        'Saving ${preset.label}...',
+        params: {'label': preset.label},
+      );
     });
 
     final firestore = context.read<FirestoreService>();
@@ -58,9 +71,17 @@ class _AvatarPickerSheetState extends State<AvatarPickerSheet> {
       );
       if (mounted) Navigator.of(context).pop();
       messenger.showSnackBar(
-        SnackBar(content: Text('Avatar updated to ${preset.label} (offline-ready!).')),
+        SnackBar(
+          content: Text(
+            l10n.t(
+              'avatar.updated',
+              'Avatar updated to ${preset.label} (offline-ready!).',
+              params: {'label': preset.label},
+            ),
+          ),
+        ),
       );
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
           _saving = false;
@@ -68,17 +89,27 @@ class _AvatarPickerSheetState extends State<AvatarPickerSheet> {
         });
       }
       messenger.showSnackBar(
-        SnackBar(content: Text('Could not update avatar: $e')),
+        SnackBar(
+          content: Text(
+            l10n.t('avatar.updateError', 'Could not update avatar.'),
+          ),
+        ),
       );
     }
   }
 
   Future<void> _uploadFromGallery() async {
     if (_saving) return;
+    final l10n = context.readL10n;
     if (AppConstants.deferAuth) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Gallery upload requires Firebase sign-in.'),
+        SnackBar(
+          content: Text(
+            l10n.t(
+              'avatar.galleryNeedsAuth',
+              'Gallery upload requires Firebase sign-in.',
+            ),
+          ),
         ),
       );
       return;
@@ -86,7 +117,10 @@ class _AvatarPickerSheetState extends State<AvatarPickerSheet> {
 
     setState(() {
       _saving = true;
-      _statusMessage = 'Picking, cropping & compressing...';
+      _statusMessage = l10n.t(
+        'avatar.processing',
+        'Picking, cropping & compressing...',
+      );
     });
 
     final firestore = context.read<FirestoreService>();
@@ -105,7 +139,11 @@ class _AvatarPickerSheetState extends State<AvatarPickerSheet> {
         return;
       }
 
-      if (mounted) setState(() => _statusMessage = 'Syncing profile...');
+      if (mounted) {
+        setState(
+          () => _statusMessage = l10n.t('avatar.syncing', 'Syncing profile...'),
+        );
+      }
       await firestore.updateUserAvatar(
         uid: widget.profile.uid,
         avatarId: null,
@@ -115,11 +153,15 @@ class _AvatarPickerSheetState extends State<AvatarPickerSheet> {
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'Photo uploaded (${result.sizeLabel}, 256×256 WebP).',
+            l10n.t(
+              'avatar.photoUploaded',
+              'Photo uploaded (${result.sizeLabel}, 256×256 WebP).',
+              params: {'size': result.sizeLabel},
+            ),
           ),
         ),
       );
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
           _saving = false;
@@ -127,13 +169,16 @@ class _AvatarPickerSheetState extends State<AvatarPickerSheet> {
         });
       }
       messenger.showSnackBar(
-        SnackBar(content: Text('Upload failed: $e')),
+        SnackBar(
+          content: Text(l10n.t('avatar.uploadFailed', 'Upload failed.')),
+        ),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final presets = _category == 'All'
         ? AppAvatars.all
         : AppAvatars.all.where((a) => a.category == _category).toList();
@@ -170,12 +215,15 @@ class _AvatarPickerSheetState extends State<AvatarPickerSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Choose Your Avatar',
+                        l10n.t('avatar.title', 'Choose Your Avatar'),
                         style: context.textStyles.headlineMedium,
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Built-in avatars use 0 cloud storage.',
+                        l10n.t(
+                          'avatar.subtitle',
+                          'Built-in avatars use 0 cloud storage.',
+                        ),
                         style: context.textStyles.bodySmall,
                       ),
                     ],
@@ -197,7 +245,7 @@ class _AvatarPickerSheetState extends State<AvatarPickerSheet> {
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
-                      label: Text(cat),
+                      label: Text(_catLabel(context, cat)),
                       selected: selected,
                       showCheckmark: false,
                       onSelected: _saving
@@ -291,6 +339,7 @@ class _AvatarPickerSheetState extends State<AvatarPickerSheet> {
                         ],
                       ),
                       const SizedBox(height: 5),
+                      // Preset labels (including "Lerno Bot") remain unchanged
                       Text(
                         preset.label,
                         maxLines: 1,
@@ -325,14 +374,20 @@ class _AvatarPickerSheetState extends State<AvatarPickerSheet> {
               const SizedBox(height: 12),
             ],
             PrimaryButton(
-              label: 'Upload from Gallery (1:1 · WebP)',
+              label: l10n.t(
+                'avatar.uploadGallery',
+                'Upload from Gallery (1:1 · WebP)',
+              ),
               icon: CupertinoIcons.photo_on_rectangle,
               isLoading: _saving,
               onPressed: _uploadFromGallery,
             ),
             const SizedBox(height: 6),
             Text(
-              'Auto-cropped & compressed on-device to 256×256 px (~15–40 KB).',
+              l10n.t(
+                'avatar.uploadHint',
+                'Auto-cropped & compressed on-device to 256×256 px (~15–40 KB).',
+              ),
               textAlign: TextAlign.center,
               style: context.textStyles.labelSmall,
             ),

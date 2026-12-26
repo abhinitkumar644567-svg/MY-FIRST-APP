@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_subjects.dart';
+import '../../../core/l10n/app_strings.dart';
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/primary_button.dart';
@@ -44,6 +46,7 @@ class _NotesScreenState extends State<NotesScreen> {
   }
 
   Future<void> _markNoteComplete(StudyNote note) async {
+    final l10n = context.readL10n;
     final ok = await _pointsQueue.claimNoteComplete(
       uid: widget.uid,
       noteId: note.id,
@@ -54,14 +57,20 @@ class _NotesScreenState extends State<NotesScreen> {
         _claimedNoteEvents = {..._claimedNoteEvents, 'note_${note.id}'};
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('+10 bonus pts earned & queued for Leaderboard!'),
+        SnackBar(
+          content: Text(
+            l10n.t(
+              'notes.bonusToast',
+              '+10 bonus pts earned & queued for Leaderboard!',
+            ),
+          ),
         ),
       );
     }
   }
 
   Future<void> _openEditor({StudyNote? existing}) async {
+    final l10n = context.readL10n;
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     final bodyCtrl = TextEditingController(text: existing?.content ?? '');
     var subjectId =
@@ -88,21 +97,29 @@ class _NotesScreenState extends State<NotesScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      existing == null ? 'New Note' : 'Edit Note',
+                      existing == null
+                          ? l10n.t('notes.newNote', 'New Note')
+                          : l10n.t('notes.editNote', 'Edit Note'),
                       style: sheetCtx.textStyles.headlineMedium,
                     ),
                     const SizedBox(height: 14),
                     DropdownButtonFormField<String>(
                       initialValue: subjectId,
-                      decoration: const InputDecoration(
-                        labelText: 'Subject',
-                        prefixIcon: Icon(CupertinoIcons.book, size: 18),
+                      decoration: InputDecoration(
+                        labelText: l10n.t('notes.subject', 'Subject'),
+                        prefixIcon: const Icon(CupertinoIcons.book, size: 18),
                       ),
                       items: AppSubjects.all
                           .map(
                             (s) => DropdownMenuItem(
                               value: s.id,
-                              child: Text(s.name),
+                              child: Text(
+                                AppStrings.subjectName(
+                                  s.id,
+                                  l10n.languageCode,
+                                  s.name,
+                                ),
+                              ),
                             ),
                           )
                           .toList(),
@@ -114,9 +131,12 @@ class _NotesScreenState extends State<NotesScreen> {
                     TextField(
                       controller: titleCtrl,
                       textCapitalization: TextCapitalization.sentences,
-                      decoration: const InputDecoration(
-                        labelText: 'Title',
-                        hintText: 'Key formulas for Rotational Motion',
+                      decoration: InputDecoration(
+                        labelText: l10n.t('notes.titleLabel', 'Title'),
+                        hintText: l10n.t(
+                          'notes.titleHint',
+                          'Key formulas for Rotational Motion',
+                        ),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -124,23 +144,33 @@ class _NotesScreenState extends State<NotesScreen> {
                       controller: bodyCtrl,
                       maxLines: 5,
                       textCapitalization: TextCapitalization.sentences,
-                      decoration: const InputDecoration(
-                        labelText: 'Note content',
-                        hintText: 'Write summaries, proofs, or reminders...',
+                      decoration: InputDecoration(
+                        labelText: l10n.t('notes.contentLabel', 'Note content'),
+                        hintText: l10n.t(
+                          'notes.contentHint',
+                          'Write summaries, proofs, or reminders...',
+                        ),
                         alignLabelWithHint: true,
                       ),
                     ),
                     const SizedBox(height: 18),
                     PrimaryButton(
-                      label: existing == null ? 'Save Note' : 'Update Note',
+                      label: existing == null
+                          ? l10n.t('notes.saveNote', 'Save Note')
+                          : l10n.t('notes.updateNote', 'Update Note'),
                       isLoading: saving,
                       onPressed: () async {
                         final title = titleCtrl.text.trim();
                         final body = bodyCtrl.text.trim();
                         if (title.isEmpty || body.isEmpty) {
                           ScaffoldMessenger.of(sheetCtx).showSnackBar(
-                            const SnackBar(
-                              content: Text('Please enter a title and content.'),
+                            SnackBar(
+                              content: Text(
+                                l10n.t(
+                                  'notes.validationError',
+                                  'Please enter a title and content.',
+                                ),
+                              ),
                             ),
                           );
                           return;
@@ -164,11 +194,18 @@ class _NotesScreenState extends State<NotesScreen> {
                             );
                           }
                           if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
-                        } catch (e) {
+                        } catch (_) {
                           if (sheetCtx.mounted) {
                             setSheetState(() => saving = false);
                             ScaffoldMessenger.of(sheetCtx).showSnackBar(
-                              SnackBar(content: Text('Failed to save note: $e')),
+                              SnackBar(
+                                content: Text(
+                                  l10n.t(
+                                    'notes.saveFailed',
+                                    'Failed to save note.',
+                                  ),
+                                ),
+                              ),
                             );
                           }
                         }
@@ -188,20 +225,27 @@ class _NotesScreenState extends State<NotesScreen> {
   }
 
   Future<void> _confirmDelete(StudyNote note) async {
+    final l10n = context.readL10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dlgCtx) => AlertDialog(
-        title: const Text('Delete note?'),
-        content: Text('Remove "${note.title}" from your saved notes?'),
+        title: Text(l10n.t('notes.deleteTitle', 'Delete note?')),
+        content: Text(
+          l10n.t(
+            'notes.deleteBody',
+            'Remove "${note.title}" from your saved notes?',
+            params: {'title': note.title},
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dlgCtx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.t('common.cancel', 'Cancel')),
           ),
           TextButton(
             onPressed: () => Navigator.of(dlgCtx).pop(true),
             child: Text(
-              'Delete',
+              l10n.t('common.delete', 'Delete'),
               style: TextStyle(color: context.colors.error),
             ),
           ),
@@ -219,6 +263,7 @@ class _NotesScreenState extends State<NotesScreen> {
   @override
   Widget build(BuildContext context) {
     final firestore = context.read<FirestoreService>();
+    final l10n = context.l10n;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -227,7 +272,7 @@ class _NotesScreenState extends State<NotesScreen> {
         backgroundColor: context.colors.primary,
         foregroundColor: Colors.white,
         icon: const Icon(CupertinoIcons.plus),
-        label: const Text('New Note'),
+        label: Text(l10n.t('notes.newNote', 'New Note')),
       ),
       body: AmbientBackdrop(
         child: SafeArea(
@@ -241,7 +286,10 @@ class _NotesScreenState extends State<NotesScreen> {
                       onPressed: () => Navigator.of(context).pop(),
                       icon: const Icon(CupertinoIcons.chevron_back),
                     ),
-                    Text('Notes', style: context.textStyles.headlineMedium),
+                    Text(
+                      l10n.t('notes.title', 'Notes'),
+                      style: context.textStyles.headlineMedium,
+                    ),
                   ],
                 ),
               ),
@@ -252,13 +300,17 @@ class _NotesScreenState extends State<NotesScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   children: [
                     _FilterChipItem(
-                      label: 'All',
+                      label: l10n.t('common.all', 'All'),
                       selected: _filterSubjectId == null,
                       onTap: () => setState(() => _filterSubjectId = null),
                     ),
                     ...AppSubjects.all.map(
                       (s) => _FilterChipItem(
-                        label: s.name,
+                        label: AppStrings.subjectName(
+                          s.id,
+                          l10n.languageCode,
+                          s.name,
+                        ),
                         selected: _filterSubjectId == s.id,
                         onTap: () => setState(() => _filterSubjectId = s.id),
                       ),
@@ -294,12 +346,15 @@ class _NotesScreenState extends State<NotesScreen> {
                               ),
                               const SizedBox(height: 12),
                               Text(
-                                'No notes yet',
+                                l10n.t('notes.emptyTitle', 'No notes yet'),
                                 style: context.textStyles.titleMedium,
                               ),
                               const SizedBox(height: 6),
                               Text(
-                                'Tap "New Note" to save revision summaries directly to Cloud Firestore.',
+                                l10n.t(
+                                  'notes.emptyBody',
+                                  'Tap "New Note" to save revision summaries directly to Cloud Firestore.',
+                                ),
                                 textAlign: TextAlign.center,
                                 style: context.textStyles.bodySmall,
                               ),
@@ -341,7 +396,11 @@ class _NotesScreenState extends State<NotesScreen> {
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
-                                      subject.name,
+                                      AppStrings.subjectName(
+                                        subject.id,
+                                        l10n.languageCode,
+                                        subject.name,
+                                      ),
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w600,
@@ -432,8 +491,14 @@ class _NotesScreenState extends State<NotesScreen> {
                                             const SizedBox(width: 5),
                                             Text(
                                               claimed
-                                                  ? 'Completed (+10)'
-                                                  : 'Mark Done (+10 pts)',
+                                                  ? l10n.t(
+                                                      'notes.completed',
+                                                      'Completed (+10)',
+                                                    )
+                                                  : l10n.t(
+                                                      'notes.markDone',
+                                                      'Mark Done (+10 pts)',
+                                                    ),
                                               style: TextStyle(
                                                 fontSize: 11.5,
                                                 fontWeight: FontWeight.w700,
