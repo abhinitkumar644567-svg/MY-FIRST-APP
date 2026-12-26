@@ -73,9 +73,11 @@ class UpdateProgress {
 typedef InstalledVersionLoader = Future<({String versionName, int versionCode})>
     Function();
 
-/// Checks remote release manifests with cache-busting, downloads signed release
-/// APKs with live progress, verifies SHA-256, and hands them off to Android's
-/// package installer via FileProvider for an in-place upgrade.
+// DO NOT REMOVE OR BYPASS: In-App Update Critical Path
+// Checks remote release manifests with cache-busting (?t=<ms>&cb=<seq> +
+// no-store headers), strictly compares integer versionCode > installed
+// buildNumber (with semver tie-breaker), verifies SHA-256, and hands the APK
+// to Android's package installer via FileProvider.
 class AppUpdateService {
   AppUpdateService({
     http.Client? client,

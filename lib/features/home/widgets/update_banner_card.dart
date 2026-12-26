@@ -245,3 +245,55 @@ class UpdateBannerCard extends StatelessWidget {
     );
   }
 }
+
+/// Clean glassmorphic modal update dialog shown once on app entry when a newer
+/// signed release APK is detected. Shows "Update Now", live progress bar, and
+/// localized status messages with zero raw URLs or debug tags.
+class UpdateDialog {
+  UpdateDialog._();
+
+  static Future<void> show({
+    required BuildContext context,
+    required AppUpdateInfo info,
+    required Future<void> Function(ValueChanged<UpdateProgress> onProgress)
+        onStartUpdate,
+    required VoidCallback onDismiss,
+    required VoidCallback onOpenPermissionSettings,
+  }) {
+    var progress = const UpdateProgress(stage: UpdateInstallStage.idle);
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: !info.forceUpdate,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (dlgCtx, setDialogState) {
+          final busy = progress.stage == UpdateInstallStage.downloading ||
+              progress.stage == UpdateInstallStage.verifying;
+          return PopScope(
+            canPop: !info.forceUpdate && !busy,
+            child: Dialog(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              insetPadding: const EdgeInsets.symmetric(horizontal: 20),
+              child: UpdateBannerCard(
+                info: info,
+                progress: progress,
+                onUpdatePressed: () async {
+                  await onStartUpdate((p) {
+                    if (dlgCtx.mounted) {
+                      setDialogState(() => progress = p);
+                    }
+                  });
+                },
+                onDismiss: () {
+                  onDismiss();
+                  if (dlgCtx.mounted) Navigator.of(dlgCtx).pop();
+                },
+                onOpenPermissionSettings: onOpenPermissionSettings,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

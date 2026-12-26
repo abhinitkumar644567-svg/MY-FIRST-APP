@@ -57,6 +57,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   DateTime? _notificationsSeenAt;
   AppUpdateInfo? _availableUpdate;
+  int? _promptedUpdateCode;
   UpdateProgress _updateProgress =
       const UpdateProgress(stage: UpdateInstallStage.idle);
 
@@ -108,10 +109,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final result = await _updateService.checkForUpdateDetailed(force: force);
     if (!mounted) return;
     if (result.hasUpdate && result.info != null) {
+      final info = result.info!;
+      final shouldPromptDialog = _promptedUpdateCode != info.versionCode;
       setState(() {
-        _availableUpdate = result.info;
+        _availableUpdate = info;
         _updateProgress = const UpdateProgress(stage: UpdateInstallStage.idle);
       });
+      if (shouldPromptDialog) {
+        _promptedUpdateCode = info.versionCode;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _availableUpdate?.versionCode != info.versionCode) {
+            return;
+          }
+          UpdateDialog.show(
+            context: context,
+            info: info,
+            onStartUpdate: (onProgress) async {
+              await _updateService.downloadVerifyAndInstall(
+                info: info,
+                onProgress: (p) {
+                  onProgress(p);
+                  if (mounted) setState(() => _updateProgress = p);
+                },
+              );
+            },
+            onDismiss: _dismissUpdate,
+            onOpenPermissionSettings: () =>
+                _updateService.openInstallPermissionSettings(),
+          );
+        });
+      }
     } else if (result.status == UpdateCheckStatus.upToDate &&
         _availableUpdate != null) {
       setState(() => _availableUpdate = null);

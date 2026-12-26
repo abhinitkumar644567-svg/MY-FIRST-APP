@@ -1,6 +1,20 @@
-name: Android Release (Manual)
+name: Android In-App Release
 
+# DO NOT REMOVE OR BYPASS: In-App Update Critical Path
+# Every push to main or v* tag automatically builds the signed release APK with
+# the locked repository keystore, bumps monotonic versionCode, validates
+# version.json against the built APK, and publishes BOTH AARTAV-release.apk and
+# version.json directly to GitHub Releases (`releases/latest/download/...`).
+# Zero extra bot git commits are pushed back to main.
 on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+    paths-ignore:
+      - "**.md"
+      - "version.json"
   workflow_dispatch:
     inputs:
       force_update:
@@ -15,8 +29,8 @@ on:
         default: ""
 
 permissions:
-  # Used only by `gh release` to upload release assets on manual dispatch.
-  # This workflow NEVER runs git commit or git push.
+  # Used only by `gh release` to publish APK and version.json release assets.
+  # This workflow NEVER runs git commit or git push back to main.
   contents: write
 
 concurrency:
@@ -25,10 +39,10 @@ concurrency:
 
 jobs:
   release-apk:
-    name: Build Signed APK, Publish Release & Upload version.json
+    name: Build Signed APK, Verify version.json & Publish Release
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    if: github.event_name == 'workflow_dispatch'
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
 
     steps:
       - name: Checkout repository
@@ -48,6 +62,7 @@ jobs:
           channel: stable
           cache: true
 
+      # DO NOT REMOVE OR BYPASS: In-App Update Critical Path (locked signing keystore)
       - name: Configure locked persistent Android signing keystore
         shell: bash
         env:
@@ -86,6 +101,7 @@ jobs:
             exit 1
           fi
 
+      # DO NOT REMOVE OR BYPASS: In-App Update Critical Path (monotonic versionCode)
       - name: Compute monotonic versionName & versionCode
         id: meta
         shell: bash
@@ -167,7 +183,8 @@ jobs:
             fi
           fi
 
-      - name: Generate version.json manifest (no git commit)
+      # DO NOT REMOVE OR BYPASS: In-App Update Critical Path (manifest generation & sanity check)
+      - name: Generate & sanity-check version.json against built APK
         shell: bash
         env:
           FORCE_UPDATE: ${{ inputs.force_update || 'false' }}
@@ -181,7 +198,7 @@ jobs:
           export SHA256="${{ steps.checksum.outputs.sha256 }}"
           export CHANGELOG="${{ steps.meta.outputs.notes }}"
           python3 - <<'PY'
-          import json, os
+          import json, os, re
           data = {
               "versionName": os.environ["VERSION_NAME"],
               "versionCode": int(os.environ["VERSION_CODE"]),
@@ -194,9 +211,29 @@ jobs:
           with open("version.json", "w", encoding="utf-8") as f:
               json.dump(data, f, indent=2)
               f.write("\n")
+
+          # Sanity check generated manifest
+          loaded = json.load(open("version.json", encoding="utf-8"))
+          assert isinstance(loaded["versionCode"], int) and loaded["versionCode"] > 0, "Invalid versionCode"
+          assert loaded["apkUrl"].startswith("https://") and loaded["apkUrl"].endswith(".apk"), "Invalid apkUrl"
+          assert re.fullmatch(r"[0-9a-f]{64}", loaded["sha256"]), "Invalid sha256"
+          assert loaded["versionName"], "Missing versionName"
+          print("version.json JSON/URL/SHA-256 sanity checks passed.")
           PY
           cat version.json
 
+          # Cross-check embedded APK versionCode matches version.json
+          AAPT2=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "${AAPT2}" ]; then
+            APK_VER_CODE=$("${AAPT2}" dump badging AARTAV-release.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
+            echo "Embedded APK versionCode=${APK_VER_CODE} | version.json versionCode=${VERSION_CODE}"
+            if [ "${APK_VER_CODE}" != "${VERSION_CODE}" ]; then
+              echo "::error::APK versionCode (${APK_VER_CODE}) does not match version.json (${VERSION_CODE})!"
+              exit 1
+            fi
+          fi
+
+      # DO NOT REMOVE OR BYPASS: In-App Update Critical Path (live release assets, zero bot commits)
       - name: Publish GitHub Release with APK & version.json assets
         env:
           GH_TOKEN: ${{ github.token }}

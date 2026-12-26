@@ -1236,4 +1236,61 @@ void main() {
     final verText = tester.widget<Text>(find.text('v1.0.0 (build 108)'));
     expect(verText.textDirection, TextDirection.ltr);
   });
+
+  testWidgets('UpdateDialog shows Update Now, live progress, and never exposes raw APK URL',
+      (tester) async {
+    var dismissed = false;
+    final info = AppUpdateInfo(
+      versionName: '1.0.0',
+      versionCode: 109,
+      apkUrl: 'https://github.com/example/repo/releases/download/v1.0.0-b109/app.apk',
+      changelog: 'Stability improvements',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () {
+                  UpdateDialog.show(
+                    context: context,
+                    info: info,
+                    onStartUpdate: (onProgress) async {
+                      onProgress(
+                        const UpdateProgress(
+                          stage: UpdateInstallStage.downloading,
+                          progress: 0.4,
+                          downloadedBytes: 8 * 1024 * 1024,
+                          totalBytes: 20 * 1024 * 1024,
+                        ),
+                      );
+                    },
+                    onDismiss: () => dismissed = true,
+                    onOpenPermissionSettings: () {},
+                  );
+                },
+                child: const Text('Trigger'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Trigger'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('New Update Available'), findsOneWidget);
+    expect(find.text('Update Now'), findsOneWidget);
+    expect(find.textContaining('https://'), findsNothing);
+
+    await tester.tap(find.text('Update Now'));
+    await tester.pump();
+    expect(find.text('Downloading 8.0 / 20.0 MB...'), findsOneWidget);
+    expect(dismissed, isFalse);
+    expect(tester.takeException(), isNull);
+  });
 }
