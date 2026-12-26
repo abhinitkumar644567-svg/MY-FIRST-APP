@@ -1,9 +1,9 @@
 {
   "versionName": "1.0.0",
-  "versionCode": 106,
-  "apkUrl": "https://github.com/abhinitkumar644567-svg/MY-FIRST-APP/releases/download/v1.0.0-b106/AARTAV-release.apk",
-  "sha256": "91b9308ab60ccd8d503d461c1713157cf954d8c4ba933904a6a96538ff5ecf4d",
-  "changelog": "feat(tests,chat): backend-only test evaluation, anti-cheat rules & WhatsApp soft delete",
+  "versionCode": 107,
+  "apkUrl": "https://github.com/abhinitkumar644567-svg/MY-FIRST-APP/releases/download/v1.0.0-b107/AARTAV-release.apk",
+  "sha256": "232229d63dbedee7e2077a61134238a80a168a973a67e4fd2a4da793cd041ea2",
+  "changelog": "feat(study): add interactive simulations hub with class 12 catalog and derivations",
   "forceUpdate": false,
-  "publishedAt": "2026-12-25T17:25:45Z"
+  "publishedAt": "2026-12-26T01:49:59Z"
 }
