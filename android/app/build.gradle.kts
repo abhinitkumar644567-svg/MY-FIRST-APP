@@ -18,14 +18,22 @@ val isReleaseBuildRequested = gradle.startParameter.taskNames.any {
 }
 
 var hasReleaseKeystore = false
+var resolvedKeyAlias = ""
 if (keystorePropertiesFile.exists()) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
     val storeFilePath = keystoreProperties.getProperty("storeFile")?.trim().orEmpty()
+    resolvedKeyAlias = keystoreProperties.getProperty("keyAlias")?.trim().orEmpty()
     val requiredKeys = listOf("keyAlias", "keyPassword", "storeFile", "storePassword")
     val allPresent = requiredKeys.all {
-        !keystoreProperties.getProperty(it).isNullOrBlank()
+        !keystoreProperties.getProperty(it)?.trim().isNullOrEmpty()
     }
-    hasReleaseKeystore = allPresent && file(storeFilePath).exists()
+    hasReleaseKeystore = allPresent && storeFilePath.isNotEmpty() && file(storeFilePath).isFile
+}
+
+if (isReleaseBuildRequested && resolvedKeyAlias.equals("androiddebugkey", ignoreCase = true)) {
+    throw org.gradle.api.GradleException(
+        "Locked release signing failed: keyAlias cannot be 'androiddebugkey' for release builds."
+    )
 }
 
 if (isReleaseBuildRequested && !hasReleaseKeystore) {
@@ -76,8 +84,10 @@ android {
     buildTypes {
         release {
             // Strictly locked to the persistent release keystore (never falls back to debug).
-            if (hasReleaseKeystore) {
-                signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                null
             }
             // Keep release builds stable across Firebase/Gson reflection on all Android 10+ devices
             isMinifyEnabled = false

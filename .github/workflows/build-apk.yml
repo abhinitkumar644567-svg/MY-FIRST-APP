@@ -1,12 +1,15 @@
 name: Build Android APK
 
+# Consolidated push-to-main builds run solely via `.github/workflows/android-release.yml`.
+# Keep this workflow for PR verification and manual preview builds only.
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main
+    paths-ignore:
+      - "**.md"
+      - "version.json"
+      - "docs/**"
   workflow_dispatch:
     inputs:
       defer_auth:
@@ -50,6 +53,7 @@ jobs:
           channel: stable
           cache: true
 
+      # DO NOT REMOVE OR BYPASS: Auth Signing & In-App Update Critical Path
       - name: Configure locked persistent Android keystore
         shell: bash
         env:
@@ -59,22 +63,57 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -z "${KEYSTORE_BASE64}" ] || [ -z "${STORE_PASSWORD}" ] || [ -z "${KEY_ALIAS}" ] || [ -z "${KEY_PASSWORD}" ]; then
-            echo "::error::Missing required repository signing secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). Refusing to fall back to a debug or ad-hoc key."
+          CLEAN_B64=$(printf '%s' "${KEYSTORE_BASE64}" | tr -d '[:space:]')
+          CLEAN_STORE_PASS=$(printf '%s' "${STORE_PASSWORD}" | tr -d '\r\n')
+          CLEAN_KEY_ALIAS=$(printf '%s' "${KEY_ALIAS}" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          CLEAN_KEY_PASS=$(printf '%s' "${KEY_PASSWORD}" | tr -d '\r\n')
+          if [ -z "${CLEAN_B64}" ] || [ -z "${CLEAN_STORE_PASS}" ] || [ -z "${CLEAN_KEY_ALIAS}" ] || [ -z "${CLEAN_KEY_PASS}" ]; then
+            echo "::error::Missing or whitespace-only signing secret(s) (KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). Refusing to fall back to a debug or ad-hoc key."
             exit 1
           fi
-          printf '%s' "${KEYSTORE_BASE64}" | base64 -d > android/app/upload-keystore.jks
+          if [ "${CLEAN_KEY_ALIAS,,}" = "androiddebugkey" ]; then
+            echo "::error::KEY_ALIAS cannot be 'androiddebugkey' for release builds."
+            exit 1
+          fi
+          printf '%s' "${CLEAN_B64}" | base64 -d > android/app/upload-keystore.jks
           if [ ! -s android/app/upload-keystore.jks ]; then
             echo "::error::Decoded android/app/upload-keystore.jks is empty."
             exit 1
           fi
           cat > android/key.properties <<EOF
-          storePassword=${STORE_PASSWORD}
-          keyPassword=${KEY_PASSWORD}
-          keyAlias=${KEY_ALIAS}
+          storePassword=${CLEAN_STORE_PASS}
+          keyPassword=${CLEAN_KEY_PASS}
+          keyAlias=${CLEAN_KEY_ALIAS}
           storeFile=upload-keystore.jks
           EOF
           echo "Locked persistent release keystore configured."
+
+      # DO NOT REMOVE OR BYPASS: Auth Signing & In-App Update Critical Path
+      - name: Early verify keystore SHA-1/SHA-256 & package alignment
+        shell: bash
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          EXPECTED_CERT_SHA256: ${{ vars.EXPECTED_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          CLEAN_STORE_PASS=$(printf '%s' "${STORE_PASSWORD}" | tr -d '\r\n')
+          CLEAN_KEY_ALIAS=$(printf '%s' "${KEY_ALIAS}" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          CLEAN_EXPECTED=$(printf '%s' "${EXPECTED_CERT_SHA256}" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          if [ -z "${CLEAN_EXPECTED}" ]; then
+            echo "::error::Repository variable EXPECTED_CERT_SHA256 is required and cannot be empty."
+            exit 1
+          fi
+          KT_OUT=$(keytool -list -v -keystore android/app/upload-keystore.jks -alias "${CLEAN_KEY_ALIAS}" -storepass "${CLEAN_STORE_PASS}")
+          KS_SHA1=$(echo "${KT_OUT}" | grep -iE '^\s*SHA1:' | head -n 1 | awk '{print $2}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          KS_SHA256=$(echo "${KT_OUT}" | grep -iE '^\s*SHA256:' | head -n 1 | awk '{print $2}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          echo "Keystore SHA-1: ${KS_SHA1} | Keystore SHA-256: ${KS_SHA256}"
+          if [ -z "${KS_SHA1}" ] || [ -z "${KS_SHA256}" ] || [ "${KS_SHA256}" != "${CLEAN_EXPECTED}" ]; then
+            echo "::error::Keystore SHA-256 (${KS_SHA256}) != EXPECTED_CERT_SHA256 (${CLEAN_EXPECTED})."
+            exit 1
+          fi
+          echo "KS_SHA1=${KS_SHA1}" >> "$GITHUB_ENV"
+          echo "KS_SHA256=${KS_SHA256}" >> "$GITHUB_ENV"
 
       - name: Check Flutter version
         run: flutter --version
@@ -110,7 +149,7 @@ jobs:
           echo "Building universal AARTAV APK (defer_auth=${DEFER_AUTH_VALUE})..."
           flutter build apk "${ARGS[@]}"
 
-      # DO NOT REMOVE OR BYPASS: In-App Update & Auth Signing Guard
+      # DO NOT REMOVE OR BYPASS: Auth Signing & In-App Update Critical Path
       - name: Verify APK signature, cert SHA-1/SHA-256, ABIs & size
         shell: bash
         env:
@@ -121,24 +160,31 @@ jobs:
           ls -lh "${APK}"
           echo "=== Included native ABIs ==="
           unzip -l "${APK}" | awk '{print $4}' | grep -E '^lib/' | cut -d/ -f2 | sort -u
-          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner | sort -V | tail -n 1)
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "${APKSIGNER}" ]; then
-            echo "=== APK Signature Verification ==="
+            echo "=== APK Signature Verification (apksigner) ==="
             CERT_INFO=$("${APKSIGNER}" verify --verbose --print-certs "${APK}")
             echo "${CERT_INFO}" | head -n 25
-            CERT_SHA256=$(echo "${CERT_INFO}" | grep -i "certificate SHA-256 digest:" | head -n 1 | awk '{print tolower($NF)}')
-            CERT_SHA1=$(echo "${CERT_INFO}" | grep -i "certificate SHA-1 digest:" | head -n 1 | awk '{print tolower($NF)}')
-            if [ -n "${EXPECTED_CERT_SHA256}" ]; then
-              NORM_EXPECTED=$(echo "${EXPECTED_CERT_SHA256}" | tr -d ':' | tr '[:upper:]' '[:lower:]')
-              if [ "${CERT_SHA256}" != "${NORM_EXPECTED}" ]; then
-                echo "::error::Signing cert drift detected! (${CERT_SHA256} != ${NORM_EXPECTED})"
-                exit 1
-              fi
-            fi
-
-            # Cross-check built APK SHA-1 against Android OAuth clients in google-services.json
-            CERT_SHA1="${CERT_SHA1}" python3 -c 'import json, os, sys; sha1 = os.environ["CERT_SHA1"].replace(":", "").lower(); data = json.load(open("android/app/google-services.json", encoding="utf-8")); hashes = {oc.get("android_info", {}).get("certificate_hash", "").replace(":", "").lower() for c in data.get("client", []) for oc in c.get("oauth_client", []) if oc.get("client_type") == 1}; sys.exit(print(f"::error::Built APK SHA-1 ({sha1}) is missing from android/app/google-services.json oauth_client entries: {sorted(hashes)}") or 1) if sha1 not in hashes else print(f"Google Sign-In OAuth check passed: {sha1} is registered in google-services.json.")'
+            CERT_SHA256=$(echo "${CERT_INFO}" | grep -i "certificate SHA-256 digest:" | head -n 1 | awk '{print tolower($NF)}' | tr -d ':')
+            CERT_SHA1=$(echo "${CERT_INFO}" | grep -i "certificate SHA-1 digest:" | head -n 1 | awk '{print tolower($NF)}' | tr -d ':')
+          elif command -v keytool >/dev/null 2>&1; then
+            echo "=== APK Signature Verification (keytool fallback) ==="
+            CERT_INFO=$(keytool -printcert -jarfile "${APK}")
+            echo "${CERT_INFO}" | head -n 25
+            CERT_SHA256=$(echo "${CERT_INFO}" | grep -iE '^\s*SHA256:' | head -n 1 | awk '{print tolower($2)}' | tr -d ':')
+            CERT_SHA1=$(echo "${CERT_INFO}" | grep -iE '^\s*SHA1:' | head -n 1 | awk '{print tolower($2)}' | tr -d ':')
+          else
+            echo "::error::Neither apksigner nor keytool is available to verify the built APK signature."
+            exit 1
           fi
+          CLEAN_EXPECTED=$(printf '%s' "${EXPECTED_CERT_SHA256}" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          echo "Keystore SHA-1: ${KS_SHA1} | APK SHA-1: ${CERT_SHA1}"
+          echo "Keystore SHA-256: ${KS_SHA256} | APK SHA-256: ${CERT_SHA256} | Expected: ${CLEAN_EXPECTED}"
+          if [ -z "${CERT_SHA1}" ] || [ -z "${CERT_SHA256}" ] || [ "${CERT_SHA1}" != "${KS_SHA1}" ] || [ "${CERT_SHA256}" != "${KS_SHA256}" ] || [ "${CERT_SHA256}" != "${CLEAN_EXPECTED}" ]; then
+            echo "::error::Signing fingerprint mismatch between keystore, built APK, and EXPECTED_CERT_SHA256."
+            exit 1
+          fi
+          CERT_SHA1="${CERT_SHA1}" python3 -c 'import json, os, sys; sha1 = os.environ["CERT_SHA1"].replace(":", "").lower(); data = json.load(open("android/app/google-services.json", encoding="utf-8")); hashes = {oc.get("android_info", {}).get("certificate_hash", "").replace(":", "").lower() for c in data.get("client", []) for oc in c.get("oauth_client", []) if oc.get("client_type") == 1}; sys.exit(print(f"::error::Built APK SHA-1 ({sha1}) is missing from android/app/google-services.json oauth_client entries: {sorted(hashes)}") or 1) if sha1 not in hashes else print(f"Google Sign-In OAuth check passed: {sha1} is registered in google-services.json.")'
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
