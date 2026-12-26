@@ -8,6 +8,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// DO NOT REMOVE OR BYPASS: In-App Update & Auth Signing Guard
+// Release builds must use the single locked persistent keystore matching
+// Firebase Console SHA-1/SHA-256 and google-services.json.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 val isReleaseBuildRequested = gradle.startParameter.taskNames.any {

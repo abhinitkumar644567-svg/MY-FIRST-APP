@@ -110,6 +110,7 @@ jobs:
           echo "Building universal AARTAV APK (defer_auth=${DEFER_AUTH_VALUE})..."
           flutter build apk "${ARGS[@]}"
 
+      # DO NOT REMOVE OR BYPASS: In-App Update & Auth Signing Guard
       - name: Verify APK signature, cert SHA-1/SHA-256, ABIs & size
         shell: bash
         env:
@@ -126,6 +127,7 @@ jobs:
             CERT_INFO=$("${APKSIGNER}" verify --verbose --print-certs "${APK}")
             echo "${CERT_INFO}" | head -n 25
             CERT_SHA256=$(echo "${CERT_INFO}" | grep -i "certificate SHA-256 digest:" | head -n 1 | awk '{print tolower($NF)}')
+            CERT_SHA1=$(echo "${CERT_INFO}" | grep -i "certificate SHA-1 digest:" | head -n 1 | awk '{print tolower($NF)}')
             if [ -n "${EXPECTED_CERT_SHA256}" ]; then
               NORM_EXPECTED=$(echo "${EXPECTED_CERT_SHA256}" | tr -d ':' | tr '[:upper:]' '[:lower:]')
               if [ "${CERT_SHA256}" != "${NORM_EXPECTED}" ]; then
@@ -133,6 +135,9 @@ jobs:
                 exit 1
               fi
             fi
+
+            # Cross-check built APK SHA-1 against Android OAuth clients in google-services.json
+            CERT_SHA1="${CERT_SHA1}" python3 -c 'import json, os, sys; sha1 = os.environ["CERT_SHA1"].replace(":", "").lower(); data = json.load(open("android/app/google-services.json", encoding="utf-8")); hashes = {oc.get("android_info", {}).get("certificate_hash", "").replace(":", "").lower() for c in data.get("client", []) for oc in c.get("oauth_client", []) if oc.get("client_type") == 1}; sys.exit(print(f"::error::Built APK SHA-1 ({sha1}) is missing from android/app/google-services.json oauth_client entries: {sorted(hashes)}") or 1) if sha1 not in hashes else print(f"Google Sign-In OAuth check passed: {sha1} is registered in google-services.json.")'
           fi
 
       - name: Upload APK artifact

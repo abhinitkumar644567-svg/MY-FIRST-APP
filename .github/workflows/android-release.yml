@@ -62,7 +62,7 @@ jobs:
           channel: stable
           cache: true
 
-      # DO NOT REMOVE OR BYPASS: In-App Update Critical Path (locked signing keystore)
+      # DO NOT REMOVE OR BYPASS: In-App Update & Auth Signing Guard (locked signing keystore)
       - name: Configure locked persistent Android signing keystore
         shell: bash
         env:
@@ -101,19 +101,28 @@ jobs:
             exit 1
           fi
 
-      # DO NOT REMOVE OR BYPASS: In-App Update Critical Path (monotonic versionCode)
+      # DO NOT REMOVE OR BYPASS: In-App Update & Auth Signing Guard (monotonic versionCode)
       - name: Compute monotonic versionName & versionCode
         id: meta
         shell: bash
         run: |
-          BASE_VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          RAW_VER=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          BASE_VER=$(echo "${RAW_VER}" | cut -d+ -f1)
+          PUBSPEC_BUILD=$(echo "${RAW_VER}" | cut -s -d+ -f2)
+          PUBSPEC_BUILD="${PUBSPEC_BUILD:-0}"
           BUILD_NUM=$((100 + GITHUB_RUN_NUMBER))
+          if [ "${PUBSPEC_BUILD}" -ge "${BUILD_NUM}" ]; then
+            BUILD_NUM=$((PUBSPEC_BUILD + 1))
+          fi
           TAG="v${BASE_VER}-b${BUILD_NUM}"
           CHANGELOG_INPUT="${{ inputs.changelog }}"
           if [ -n "${CHANGELOG_INPUT}" ]; then
             NOTES="${CHANGELOG_INPUT}"
           else
             NOTES=$(git log -1 --pretty=%s)
+          fi
+          if [ -z "${NOTES}" ]; then
+            NOTES="Release ${TAG}"
           fi
           echo "version_name=${BASE_VER}" >> "$GITHUB_OUTPUT"
           echo "build_number=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
@@ -145,6 +154,7 @@ jobs:
           fi
           flutter build apk "${ARGS[@]}"
 
+      # DO NOT REMOVE OR BYPASS: In-App Update & Auth Signing Guard (cert & OAuth SHA-1 verification)
       - name: Verify locked APK signature, cert SHA-1/SHA-256 & compute APK SHA-256
         id: checksum
         shell: bash
@@ -181,9 +191,12 @@ jobs:
               fi
               echo "Signing cert matches EXPECTED_CERT_SHA256."
             fi
+
+            # Cross-check built APK SHA-1 against Android OAuth clients in google-services.json
+            CERT_SHA1="${CERT_SHA1}" python3 -c 'import json, os, sys; sha1 = os.environ["CERT_SHA1"].replace(":", "").lower(); data = json.load(open("android/app/google-services.json", encoding="utf-8")); hashes = {oc.get("android_info", {}).get("certificate_hash", "").replace(":", "").lower() for c in data.get("client", []) for oc in c.get("oauth_client", []) if oc.get("client_type") == 1}; sys.exit(print(f"::error::Built APK SHA-1 ({sha1}) is missing from android/app/google-services.json oauth_client entries: {sorted(hashes)}") or 1) if sha1 not in hashes else print(f"Google Sign-In OAuth check passed: {sha1} is registered in google-services.json.")'
           fi
 
-      # DO NOT REMOVE OR BYPASS: In-App Update Critical Path (manifest generation & sanity check)
+      # DO NOT REMOVE OR BYPASS: In-App Update & Auth Signing Guard (manifest generation & sanity check)
       - name: Generate & sanity-check version.json against built APK
         shell: bash
         env:
@@ -222,18 +235,24 @@ jobs:
           PY
           cat version.json
 
-          # Cross-check embedded APK versionCode matches version.json
+          # Cross-check embedded APK versionCode & versionName match version.json
           AAPT2=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "${AAPT2}" ]; then
-            APK_VER_CODE=$("${AAPT2}" dump badging AARTAV-release.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
-            echo "Embedded APK versionCode=${APK_VER_CODE} | version.json versionCode=${VERSION_CODE}"
+            BADGING=$("${AAPT2}" dump badging AARTAV-release.apk)
+            APK_VER_CODE=$(echo "${BADGING}" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)
+            APK_VER_NAME=$(echo "${BADGING}" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
+            echo "Embedded APK versionName=${APK_VER_NAME} versionCode=${APK_VER_CODE} | version.json ${VERSION_NAME} (${VERSION_CODE})"
             if [ "${APK_VER_CODE}" != "${VERSION_CODE}" ]; then
               echo "::error::APK versionCode (${APK_VER_CODE}) does not match version.json (${VERSION_CODE})!"
               exit 1
             fi
+            if [ "${APK_VER_NAME}" != "${VERSION_NAME}" ]; then
+              echo "::error::APK versionName (${APK_VER_NAME}) does not match version.json (${VERSION_NAME})!"
+              exit 1
+            fi
           fi
 
-      # DO NOT REMOVE OR BYPASS: In-App Update Critical Path (live release assets, zero bot commits)
+      # DO NOT REMOVE OR BYPASS: In-App Update & Auth Signing Guard (live release assets, zero bot commits)
       - name: Publish GitHub Release with APK & version.json assets
         env:
           GH_TOKEN: ${{ github.token }}

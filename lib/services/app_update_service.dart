@@ -73,7 +73,7 @@ class UpdateProgress {
 typedef InstalledVersionLoader = Future<({String versionName, int versionCode})>
     Function();
 
-// DO NOT REMOVE OR BYPASS: In-App Update Critical Path
+// DO NOT REMOVE OR BYPASS: In-App Update & Auth Signing Guard
 // Checks remote release manifests with cache-busting (?t=<ms>&cb=<seq> +
 // no-store headers), strictly compares integer versionCode > installed
 // buildNumber (with semver tie-breaker), verifies SHA-256, and hands the APK

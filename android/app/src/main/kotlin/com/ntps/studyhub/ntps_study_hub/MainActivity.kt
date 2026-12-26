@@ -1,5 +1,6 @@
 package com.ntps.studyhub.ntps_study_hub
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -50,6 +51,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 result.error("NOT_FOUND", "APK file does not exist.", null)
                                 return@setMethodCallHandler
                             }
+                            // DO NOT REMOVE OR BYPASS: In-App Update & Auth Signing Guard
                             val uri = FileProvider.getUriForFile(
                                 this,
                                 "$packageName.fileprovider",
@@ -57,6 +59,7 @@ class MainActivity : FlutterFragmentActivity() {
                             )
                             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                                 setDataAndType(uri, "application/vnd.android.package-archive")
+                                clipData = ClipData.newRawUri("", uri)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
