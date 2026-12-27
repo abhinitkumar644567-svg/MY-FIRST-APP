@@ -96,16 +96,22 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
             ),
           ),
         ],
-        child: Consumer2<ThemeProvider, LocaleProvider>(
-          builder: (context, theme, l10n, _) {
+        child: Selector2<ThemeProvider, LocaleProvider,
+            ({ThemeMode mode, bool isHindi, Locale locale})>(
+          selector: (_, theme, l10n) => (
+            mode: theme.themeMode,
+            isHindi: l10n.isHindi,
+            locale: l10n.locale,
+          ),
+          builder: (context, state, _) {
             return MaterialApp(
               title: AppConstants.appName,
               debugShowCheckedModeBanner: false,
-              locale: l10n.locale,
-              theme: AppTheme.light(isHindi: l10n.isHindi),
-              darkTheme: AppTheme.dark(isHindi: l10n.isHindi),
-              themeMode: theme.themeMode,
-              themeAnimationDuration: const Duration(milliseconds: 280),
+              locale: state.locale,
+              theme: AppTheme.light(isHindi: state.isHindi),
+              darkTheme: AppTheme.dark(isHindi: state.isHindi),
+              themeMode: state.mode,
+              themeAnimationDuration: const Duration(milliseconds: 160),
               themeAnimationCurve: Curves.easeOutCubic,
               home: StreamBuilder<UserProfile?>(
                 stream: previewFirestore
@@ -129,16 +135,22 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
     if (!_firebaseReady) {
       return MultiProvider(
         providers: baseProviders,
-        child: Consumer2<ThemeProvider, LocaleProvider>(
-          builder: (context, theme, l10n, _) {
+        child: Selector2<ThemeProvider, LocaleProvider,
+            ({ThemeMode mode, bool isHindi, Locale locale})>(
+          selector: (_, theme, l10n) => (
+            mode: theme.themeMode,
+            isHindi: l10n.isHindi,
+            locale: l10n.locale,
+          ),
+          builder: (context, state, _) {
             return MaterialApp(
               title: AppConstants.appName,
               debugShowCheckedModeBanner: false,
-              locale: l10n.locale,
-              theme: AppTheme.light(isHindi: l10n.isHindi),
-              darkTheme: AppTheme.dark(isHindi: l10n.isHindi),
-              themeMode: theme.themeMode,
-              themeAnimationDuration: const Duration(milliseconds: 280),
+              locale: state.locale,
+              theme: AppTheme.light(isHindi: state.isHindi),
+              darkTheme: AppTheme.dark(isHindi: state.isHindi),
+              themeMode: state.mode,
+              themeAnimationDuration: const Duration(milliseconds: 160),
               themeAnimationCurve: Curves.easeOutCubic,
               home: FirebaseSetupScreen(onRetry: _retryFirebaseInit),
             );
@@ -168,16 +180,22 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
           ),
         ),
       ],
-      child: Consumer2<ThemeProvider, LocaleProvider>(
-        builder: (context, theme, l10n, _) {
+      child: Selector2<ThemeProvider, LocaleProvider,
+          ({ThemeMode mode, bool isHindi, Locale locale})>(
+        selector: (_, theme, l10n) => (
+          mode: theme.themeMode,
+          isHindi: l10n.isHindi,
+          locale: l10n.locale,
+        ),
+        builder: (context, state, _) {
           return MaterialApp(
             title: AppConstants.appName,
             debugShowCheckedModeBanner: false,
-            locale: l10n.locale,
-            theme: AppTheme.light(isHindi: l10n.isHindi),
-            darkTheme: AppTheme.dark(isHindi: l10n.isHindi),
-            themeMode: theme.themeMode,
-            themeAnimationDuration: const Duration(milliseconds: 280),
+            locale: state.locale,
+            theme: AppTheme.light(isHindi: state.isHindi),
+            darkTheme: AppTheme.dark(isHindi: state.isHindi),
+            themeMode: state.mode,
+            themeAnimationDuration: const Duration(milliseconds: 160),
             themeAnimationCurve: Curves.easeOutCubic,
             home: const AuthGate(),
           );

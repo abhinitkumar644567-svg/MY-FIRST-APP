@@ -4,13 +4,31 @@ import 'simulation_strings_hi.dart';
 /// Bilingual ('en' <-> 'hi') dictionary and safe lookup helper.
 ///
 /// Design rules:
-/// - Brand names ("Lerno", "AARTAV", "AARTAV AI"), "Leaderboard", proper names,
+/// - Brand names ("AARTAV", "AARTAV AI"), "Leaderboard", proper names,
 ///   and fixed topic/formula terms stay unchanged across modes.
 /// - Math formulas, exponents/squares, matrices, determinants, and URLs are
 ///   NEVER translated.
 /// - [lookup] guarantees raw keys, enum names, JSON blobs, or literal "null"
 ///   can never leak to the screen.
 abstract final class AppStrings {
+  static final Map<String, String> _memoEn = {};
+  static final Map<String, String> _memoHi = {};
+  static final RegExp _rawKeyRegex =
+      RegExp(r'^[a-zA-Z0-9_]+\.[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)*$');
+
+  /// Pre-warms sanitized plain string caches for instant O(1) locale toggles.
+  static void warmUpCache() {
+    if (_memoEn.isNotEmpty && _memoHi.isNotEmpty) return;
+    _en.forEach((k, v) {
+      final s = _sanitize(v, k);
+      if (s != null) _memoEn[k] = s;
+    });
+    _hi.forEach((k, v) {
+      final s = _sanitize(v, k);
+      if (s != null) _memoHi[k] = s;
+    });
+  }
+
   static const Map<String, String> _en = {
     // Navigation (fixed brands like AARTAV AI stay unchanged)
     'nav.home': 'Home',
@@ -34,14 +52,14 @@ abstract final class AppStrings {
     'home.aiSub': 'Ask doubts anytime',
     'home.quickMathTest': 'Quick Math Test',
     'home.quickMathTestSub': 'Fast mental math practice',
-    'home.continueLearning': 'Continue Learning',
+    'home.continueLearning': 'Continue Studying',
     'home.studyHub': 'Study Hub',
     'home.subjects': 'Subjects',
     'home.upcomingTests': 'Upcoming Tests',
     'home.seeAll': 'See all',
     'home.recentActivity': 'Recent Activity',
     'home.announcements': 'Announcements',
-    'home.announcementsSub': 'Latest notices from Lerno & AARTAV.',
+    'home.announcementsSub': 'Latest notices from AARTAV.',
     'home.noAnnouncements': 'No announcements right now.',
     'home.viewAll': 'View all',
     'home.recommendedResources': 'Recommended Study Resources',
@@ -65,7 +83,7 @@ abstract final class AppStrings {
     'profile.editProfile': 'Edit Profile',
     'profile.privateTag': 'Private',
     'profile.savedNotes': 'Saved Notes',
-    'profile.savedNotesSub': 'Manage notes synced in Firestore',
+    'profile.savedNotesSub': 'Manage your saved notes',
     'profile.firebaseSecurity': 'Firebase Security',
     'profile.firebaseSecuritySub': 'Role-protected Firestore profile',
     'profile.firebaseSecurityMsg':
@@ -235,7 +253,7 @@ abstract final class AppStrings {
     'subjectDetail.minReadToast':
         'Read actively for at least {secs}s to unlock +100 pts.',
 
-    // Avatar picker sheet (preset labels like "Lerno Bot" stay unchanged)
+    // Avatar picker sheet (preset labels stay unchanged)
     'avatar.title': 'Choose Your Avatar',
     'avatar.subtitle': 'Built-in avatars use 0 cloud storage.',
     'avatar.catAll': 'All',
@@ -271,7 +289,7 @@ abstract final class AppStrings {
     'update.hint':
         'Your data stays intact. Android asks one tap to confirm install.',
     'update.permissionNeeded':
-        'Allow "Install unknown apps" for Lerno, then tap Install.',
+        'Allow "Install unknown apps" for AARTAV, then tap Install.',
     'update.launchingInstaller':
         'Opening Android installer — tap Update once to keep all data.',
     'update.confirmInstaller':
@@ -282,7 +300,7 @@ abstract final class AppStrings {
     'update.offline': 'No internet connection. Please reconnect and retry.',
     'update.downloadFailed': 'Could not download update right now. Please retry.',
     'update.checkRowTitle': 'Check for Updates',
-    'update.checkRowSub': 'Fetch the latest Lerno release build',
+    'update.checkRowSub': 'Fetch the latest AARTAV release build',
     'update.checking': 'Checking for updates...',
     'update.upToDate': 'You are on the latest version ({version}).',
     'update.checkFailed': 'Could not check for updates right now.',
@@ -319,7 +337,7 @@ abstract final class AppStrings {
     'home.seeAll': 'सभी देखें',
     'home.recentActivity': 'हाल की गतिविधि',
     'home.announcements': 'घोषणाएँ',
-    'home.announcementsSub': 'Lerno और AARTAV की ताज़ा सूचनाएँ।',
+    'home.announcementsSub': 'AARTAV की ताज़ा सूचनाएँ।',
     'home.noAnnouncements': 'अभी कोई नई घोषणा नहीं है।',
     'home.viewAll': 'सभी देखें',
     'home.recommendedResources': 'सुझाई गई अध्ययन सामग्री',
@@ -513,7 +531,7 @@ abstract final class AppStrings {
     'subjectDetail.minReadToast':
         '+100 अंक के लिए कम से कम {secs} सेकंड सक्रिय पढ़ें।',
 
-    // Avatar picker sheet (preset labels like "Lerno Bot" stay unchanged)
+    // Avatar picker sheet (preset labels stay unchanged)
     'avatar.title': 'अपना अवतार चुनें',
     'avatar.subtitle': 'बिल्ट-इन अवतार में क्लाउड स्टोरेज खर्च नहीं होता।',
     'avatar.catAll': 'सभी',
@@ -549,7 +567,7 @@ abstract final class AppStrings {
     'update.hint':
         'आपका डेटा सुरक्षित रहेगा। इंस्टॉल की पुष्टि के लिए Android एक बार टैप माँगेगा।',
     'update.permissionNeeded':
-        'Lerno के लिए "Install unknown apps" की अनुमति दें, फिर इंस्टॉल दबाएं।',
+        'AARTAV के लिए "Install unknown apps" की अनुमति दें, फिर इंस्टॉल दबाएं।',
     'update.launchingInstaller':
         'Android इंस्टॉलर खुल रहा है — डेटा सुरक्षित रखने के लिए अपडेट दबाएं।',
     'update.confirmInstaller':
@@ -560,7 +578,7 @@ abstract final class AppStrings {
     'update.offline': 'इंटरनेट कनेक्शन नहीं है। कृपया जुड़कर पुनः प्रयास करें।',
     'update.downloadFailed': 'अभी अपडेट डाउनलोड नहीं हो सका। कृपया पुनः प्रयास करें।',
     'update.checkRowTitle': 'अपडेट जांचें',
-    'update.checkRowSub': 'नवीनतम Lerno रिलीज़ बिल्ड प्राप्त करें',
+    'update.checkRowSub': 'नवीनतम AARTAV रिलीज़ बिल्ड प्राप्त करें',
     'update.checking': 'अपडेट की जाँच हो रही है...',
     'update.upToDate': 'आप नवीनतम संस्करण ({version}) पर हैं।',
     'update.checkFailed': 'अभी अपडेट की जाँच नहीं हो सकी।',
@@ -574,18 +592,28 @@ abstract final class AppStrings {
     String fallback, {
     Map<String, String>? params,
   }) {
-    final safeFallback = _sanitize(fallback, key) ?? '';
-    final table = localeCode == 'hi' ? _hi : _en;
-    final raw = table[key] ?? _en[key];
-    var result = _sanitize(raw, key) ?? safeFallback;
+    final isHi = localeCode == 'hi';
+    final memo = isHi ? _memoHi : _memoEn;
+    var result = memo[key];
+    if (result == null) {
+      final table = isHi ? _hi : _en;
+      final raw = table[key] ?? _en[key];
+      final sanitized = _sanitize(raw, key);
+      if (sanitized != null) {
+        memo[key] = sanitized;
+        result = sanitized;
+      } else {
+        result = _sanitize(fallback, key) ?? '';
+      }
+    }
 
     if (params != null && params.isNotEmpty) {
       params.forEach((name, value) {
         final safeVal = (value == 'null') ? '' : value;
-        result = result.replaceAll('{$name}', safeVal);
+        result = result!.replaceAll('{$name}', safeVal);
       });
     }
-    return result;
+    return result!;
   }
 
   static String? _sanitize(String? candidate, String rawKey) {
@@ -600,8 +628,7 @@ abstract final class AppStrings {
       return null;
     }
     // Block raw dotted localization keys or Dart enum-style strings
-    if (RegExp(r'^[a-zA-Z0-9_]+\.[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)*$')
-        .hasMatch(trimmed)) {
+    if (_rawKeyRegex.hasMatch(trimmed)) {
       return null;
     }
     return trimmed;

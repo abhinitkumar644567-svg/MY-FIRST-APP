@@ -23,44 +23,54 @@ class AmbientBackdrop extends StatelessWidget {
       decoration: BoxDecoration(gradient: glass.ambientGradient),
       child: Stack(
         children: [
-          Positioned(
-            top: -110,
-            left: -80,
-            child: IgnorePointer(
-              child: Container(
-                width: 280,
-                height: 280,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      isDark
-                          ? const Color(0xFF1A355B).withValues(alpha: 0.24)
-                          : const Color(0xFFBFDBFE).withValues(alpha: 0.34),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            top: 90,
-            right: -120,
-            child: IgnorePointer(
-              child: Container(
-                width: 260,
-                height: 260,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      isDark
-                          ? const Color(0xFF163D3B).withValues(alpha: 0.18)
-                          : const Color(0xFFCCFBF1).withValues(alpha: 0.28),
-                      Colors.transparent,
-                    ],
-                  ),
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: IgnorePointer(
+                child: Stack(
+                  children: [
+                    Positioned(
+                      top: -110,
+                      left: -80,
+                      child: Container(
+                        width: 280,
+                        height: 280,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              isDark
+                                  ? const Color(0xFF1A355B)
+                                      .withValues(alpha: 0.24)
+                                  : const Color(0xFFBFDBFE)
+                                      .withValues(alpha: 0.34),
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 90,
+                      right: -120,
+                      child: Container(
+                        width: 260,
+                        height: 260,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              isDark
+                                  ? const Color(0xFF163D3B)
+                                      .withValues(alpha: 0.18)
+                                  : const Color(0xFFCCFBF1)
+                                      .withValues(alpha: 0.28),
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -126,32 +136,34 @@ class GlassSurface extends StatelessWidget {
       child: child,
     );
 
-    return Container(
-      margin: margin,
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: showShadow
-            ? [
-                BoxShadow(
-                  color: glass.glassShadow,
-                  blurRadius: 24,
-                  offset: const Offset(0, 10),
-                  spreadRadius: -4,
-                ),
-              ]
-            : null,
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: enableBlur
-            ? BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: effectiveSigma,
-                  sigmaY: effectiveSigma,
-                ),
-                child: inner,
-              )
-            : inner,
+    return RepaintBoundary(
+      child: Container(
+        margin: margin,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: showShadow
+              ? [
+                  BoxShadow(
+                    color: glass.glassShadow,
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
+                    spreadRadius: -4,
+                  ),
+                ]
+              : null,
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: enableBlur
+              ? BackdropFilter(
+                  filter: ImageFilter.blur(
+                    sigmaX: effectiveSigma,
+                    sigmaY: effectiveSigma,
+                  ),
+                  child: inner,
+                )
+              : inner,
+        ),
       ),
     );
   }

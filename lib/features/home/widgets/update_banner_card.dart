@@ -46,7 +46,7 @@ class UpdateBannerCard extends StatelessWidget {
         ),
       'permission_needed' => l10n.t(
           'update.permissionNeeded',
-          'Allow "Install unknown apps" for Lerno, then tap Install.',
+          'Allow "Install unknown apps" for AARTAV, then tap Install.',
         ),
       'launching_installer' => l10n.t(
           'update.launchingInstaller',

@@ -183,10 +183,18 @@ abstract final class AppTheme {
   static const List<String> _englishFallback = [devanagariFontFamily];
   static const List<String> _hindiFallback = ['Roboto', 'sans-serif'];
 
-  static ThemeData light({bool isHindi = false}) =>
-      _buildTheme(Brightness.light, isHindi: isHindi);
-  static ThemeData dark({bool isHindi = false}) =>
-      _buildTheme(Brightness.dark, isHindi: isHindi);
+  static ThemeData? _lightEn;
+  static ThemeData? _lightHi;
+  static ThemeData? _darkEn;
+  static ThemeData? _darkHi;
+
+  static ThemeData light({bool isHindi = false}) => isHindi
+      ? (_lightHi ??= _buildTheme(Brightness.light, isHindi: true))
+      : (_lightEn ??= _buildTheme(Brightness.light, isHindi: false));
+
+  static ThemeData dark({bool isHindi = false}) => isHindi
+      ? (_darkHi ??= _buildTheme(Brightness.dark, isHindi: true))
+      : (_darkEn ??= _buildTheme(Brightness.dark, isHindi: false));
 
   static ThemeData _buildTheme(Brightness brightness, {bool isHindi = false}) {
     final isDark = brightness == Brightness.dark;

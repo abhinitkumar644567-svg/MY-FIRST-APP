@@ -2,7 +2,7 @@
 abstract final class AppConstants {
   static const String appName = 'AARTAV';
   static const String appShortName = 'AARTAV';
-  static const String appTagline = 'Calm learning, smart companion.';
+  static const String appTagline = 'Focused study, smart companion.';
   static const String appVersion = '1.1.0';
 
   // Firestore collections
@@ -45,9 +45,9 @@ abstract final class AppConstants {
   static const String notifiedUpdateCodeKey = 'aartav_notified_update_code';
   static const String defaultGeminiModel = 'gemini-4-hydrogen';
 
-  // Push & system notification channel constants
+  // Push & system notification channel constants (channel ID & topic preserved)
   static const String notificationChannelId = 'lerno_alerts';
-  static const String notificationChannelName = 'Lerno & AARTAV Alerts';
+  static const String notificationChannelName = 'AARTAV Alerts';
   static const String notificationChannelDescription =
       'Chat messages, leaderboard updates, and app update alerts.';
   static const String fcmUpdatesTopic = 'lerno_updates';

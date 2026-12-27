@@ -212,7 +212,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   Text(
                     sheetContext.t(
                       'home.announcementsSub',
-                      'Latest notices from Lerno & AARTAV.',
+                      'Latest notices from AARTAV.',
                     ),
                     style: sheetContext.textStyles.bodySmall,
                   ),
@@ -706,7 +706,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   SectionHeader(
                                     title: context.t(
                                       'home.continueLearning',
-                                      'Continue Learning',
+                                      'Continue Studying',
                                     ),
                                     actionLabel: context.t(
                                       'home.studyHub',

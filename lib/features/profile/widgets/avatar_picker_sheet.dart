@@ -339,7 +339,7 @@ class _AvatarPickerSheetState extends State<AvatarPickerSheet> {
                         ],
                       ),
                       const SizedBox(height: 5),
-                      // Preset labels (including "Lerno Bot") remain unchanged
+                      // Preset labels (including "AARTAV Bot") remain unchanged
                       Text(
                         preset.label,
                         maxLines: 1,

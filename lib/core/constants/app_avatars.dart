@@ -54,7 +54,7 @@ abstract final class AppAvatars {
     ),
     AvatarPreset(
       id: 'neutral_1',
-      label: 'Lerno Bot',
+      label: 'AARTAV Bot',
       category: 'Neutral',
       assetPath: 'assets/avatars/neutral_1.webp',
     ),

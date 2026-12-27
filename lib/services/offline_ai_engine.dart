@@ -1349,7 +1349,7 @@ class OfflineAiEngine {
     _KnowledgeEntry(
       id: 'computer_basics',
       keywords: ['cpu', 'ram', 'rom', 'computer', 'कंप्यूटर', 'artificial intelligence'],
-      en: '• **CPU:** Central Processing Unit (brain)\n• **RAM:** Fast volatile working memory\n• **ROM:** Permanent startup memory\n• **AI:** Systems designed to learn, reason & assist humans',
+      en: '• **CPU:** Central Processing Unit (brain)\n• **RAM:** Fast volatile working memory\n• **ROM:** Permanent startup memory\n• **AI:** Systems designed to study, reason & assist humans',
       hi: '• **CPU:** कंप्यूटर का दिमाग\n• **RAM:** अस्थायी तेज़ मेमोरी\n• **ROM:** स्थायी मेमोरी\n• **AI:** स्मार्ट सीखने वाली तकनीक',
     ),
     _KnowledgeEntry(

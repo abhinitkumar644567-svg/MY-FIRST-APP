@@ -337,75 +337,76 @@ class ProfileScreen extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               // Hindi ('hi') <-> English ('en') switch card (persisted via SharedPreferences)
-              ElevatedSurfaceCard(
-                borderRadius: 22,
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          CupertinoIcons.globe,
-                          size: 18,
-                          color: context.colors.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                l10n.t('profile.language', 'Language'),
-                                style: context.textStyles.titleSmall,
-                              ),
-                              Text(
-                                l10n.t(
-                                  'profile.languageHint',
-                                  'Switch app language instantly',
-                                ),
-                                style: context.textStyles.labelSmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                        Text(
-                          l10n.isHindi ? 'हिन्दी' : 'English',
-                          style: context.textStyles.labelSmall?.copyWith(
+              RepaintBoundary(
+                child: ElevatedSurfaceCard(
+                  borderRadius: 22,
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            CupertinoIcons.globe,
+                            size: 18,
                             color: context.colors.primary,
-                            fontWeight: FontWeight.w700,
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: CupertinoSlidingSegmentedControl<String>(
-                        key: const ValueKey('profile_language_switch'),
-                        groupValue: l10n.languageCode,
-                        backgroundColor: context.glass.cardMuted,
-                        thumbColor: context.glass.cardSurface,
-                        onValueChanged: (code) {
-                          if (code != null) {
-                            l10n.setLanguageCode(code);
-                          }
-                        },
-                        children: {
-                          'en': _ThemeOptionLabel(
-                            icon: CupertinoIcons.textformat_abc,
-                            label: 'English',
-                            active: !l10n.isHindi,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l10n.t('profile.language', 'Language'),
+                                  style: context.textStyles.titleSmall,
+                                ),
+                                Text(
+                                  l10n.t(
+                                    'profile.languageHint',
+                                    'Switch app language instantly',
+                                  ),
+                                  style: context.textStyles.labelSmall,
+                                ),
+                              ],
+                            ),
                           ),
-                          'hi': _ThemeOptionLabel(
-                            icon: CupertinoIcons.textformat,
-                            label: 'हिन्दी',
-                            active: l10n.isHindi,
-                          ),
-                        },
+                        ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ValueListenableBuilder<String>(
+                          valueListenable: l10n.codeNotifier,
+                          builder: (context, code, _) {
+                            final isHi = code == 'hi';
+                            return CupertinoSlidingSegmentedControl<String>(
+                              key: const ValueKey('profile_language_switch'),
+                              groupValue: code,
+                              backgroundColor: context.glass.cardMuted,
+                              thumbColor: context.glass.cardSurface,
+                              onValueChanged: (next) {
+                                if (next != null) {
+                                  l10n.setLanguageCode(next);
+                                }
+                              },
+                              children: {
+                                'en': _ThemeOptionLabel(
+                                  icon: CupertinoIcons.textformat_abc,
+                                  label: 'English',
+                                  active: !isHi,
+                                ),
+                                'hi': _ThemeOptionLabel(
+                                  icon: CupertinoIcons.textformat,
+                                  label: 'हिन्दी',
+                                  active: isHi,
+                                ),
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 22),
@@ -442,36 +443,12 @@ class ProfileScreen extends StatelessWidget {
                       title: l10n.t('profile.savedNotes', 'Saved Notes'),
                       subtitle: l10n.t(
                         'profile.savedNotesSub',
-                        'Manage notes synced in Firestore',
+                        'Manage your saved notes',
                       ),
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => NotesScreen(uid: profile.uid),
-                          ),
-                        );
-                      },
-                    ),
-                    const Divider(),
-                    _SettingsRow(
-                      icon: CupertinoIcons.shield_lefthalf_fill,
-                      title: l10n.t(
-                        'profile.firebaseSecurity',
-                        'Firebase Security',
-                      ),
-                      subtitle: l10n.t(
-                        'profile.firebaseSecuritySub',
-                        'Role-protected Firestore profile',
-                      ),
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              l10n.t(
-                                'profile.firebaseSecurityMsg',
-                                'Profile roles are protected by Cloud Firestore Security Rules.',
-                              ),
-                            ),
                           ),
                         );
                       },
@@ -1146,7 +1123,7 @@ class _CheckUpdatesRowState extends State<_CheckUpdatesRow> {
           ? l10n.t('update.checking', 'Checking for updates...')
           : l10n.t(
               'update.checkRowSub',
-              'Fetch the latest Lerno release build',
+              'Fetch the latest AARTAV release build',
             ),
       onTap: _checkNow,
     );
