@@ -320,4 +320,33 @@ class DirectoryUser {
       lastSeen: UserProfile._parseDate(data['lastSeen']),
     );
   }
+
+  Map<String, dynamic> toCacheJson() => {
+        'uid': uid,
+        'fullName': fullName,
+        'profileImage': profileImage,
+        'avatarId': avatarId,
+        'grade': grade,
+        'board': board,
+        'section': section,
+        'accountStatus': accountStatus,
+        'lastSeen': lastSeen.millisecondsSinceEpoch,
+      };
+
+  factory DirectoryUser.fromCacheJson(Map<String, dynamic> data) {
+    final ms = (data['lastSeen'] as num?)?.toInt();
+    return DirectoryUser(
+      uid: (data['uid'] as String?) ?? '',
+      fullName: (data['fullName'] as String?) ?? 'Student',
+      profileImage: data['profileImage'] as String?,
+      avatarId: data['avatarId'] as String?,
+      grade: (data['grade'] as String?) ?? 'Student',
+      board: (data['board'] as String?) ?? '',
+      section: (data['section'] as String?) ?? '',
+      accountStatus: (data['accountStatus'] as String?) ??
+          AppConstants.defaultAccountStatus,
+      lastSeen:
+          ms != null ? DateTime.fromMillisecondsSinceEpoch(ms) : DateTime.now(),
+    );
+  }
 }

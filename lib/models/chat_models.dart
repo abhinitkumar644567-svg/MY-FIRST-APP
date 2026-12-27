@@ -154,6 +154,39 @@ class DirectChatRoom {
       lastMessageAt: _parseChatDate(data['lastMessageAt']),
     );
   }
+
+  Map<String, dynamic> toCacheJson() => {
+        'chatId': chatId,
+        'participants': participants,
+        'participantNames': participantNames,
+        'participantGrades': participantGrades,
+        'lastMessage': lastMessage,
+        'lastSenderId': lastSenderId,
+        'lastMessageAt': lastMessageAt.millisecondsSinceEpoch,
+      };
+
+  factory DirectChatRoom.fromCacheJson(Map<String, dynamic> data) {
+    final rawParticipants = data['participants'];
+    final rawNames = data['participantNames'];
+    final rawGrades = data['participantGrades'];
+    final ms = (data['lastMessageAt'] as num?)?.toInt();
+    return DirectChatRoom(
+      chatId: (data['chatId'] as String?) ?? '',
+      participants: rawParticipants is List
+          ? rawParticipants.map((e) => e.toString()).toList()
+          : const [],
+      participantNames: rawNames is Map
+          ? rawNames.map((k, v) => MapEntry(k.toString(), v.toString()))
+          : const {},
+      participantGrades: rawGrades is Map
+          ? rawGrades.map((k, v) => MapEntry(k.toString(), v.toString()))
+          : const {},
+      lastMessage: (data['lastMessage'] as String?) ?? '',
+      lastSenderId: (data['lastSenderId'] as String?) ?? '',
+      lastMessageAt:
+          ms != null ? DateTime.fromMillisecondsSinceEpoch(ms) : DateTime.now(),
+    );
+  }
 }
 
 /// Summary metadata for the shared AARTAV Group Chat (`groupChats/main`).
@@ -182,6 +215,26 @@ class GroupChatSummary {
       lastMessage: (data['lastMessage'] as String?) ?? '',
       lastSenderName: (data['lastSenderName'] as String?) ?? '',
       lastMessageAt: _parseChatDate(data['lastMessageAt']),
+    );
+  }
+
+  Map<String, dynamic> toCacheJson() => {
+        'roomId': roomId,
+        'title': title,
+        'lastMessage': lastMessage,
+        'lastSenderName': lastSenderName,
+        'lastMessageAt': lastMessageAt.millisecondsSinceEpoch,
+      };
+
+  factory GroupChatSummary.fromCacheJson(Map<String, dynamic> data) {
+    final ms = (data['lastMessageAt'] as num?)?.toInt();
+    return GroupChatSummary(
+      roomId: (data['roomId'] as String?) ?? 'main',
+      title: (data['title'] as String?) ?? 'AARTAV Community',
+      lastMessage: (data['lastMessage'] as String?) ?? '',
+      lastSenderName: (data['lastSenderName'] as String?) ?? '',
+      lastMessageAt:
+          ms != null ? DateTime.fromMillisecondsSinceEpoch(ms) : DateTime.now(),
     );
   }
 }

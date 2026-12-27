@@ -37,6 +37,7 @@ import 'package:ntps_study_hub/core/l10n/locale_provider.dart';
 import 'package:ntps_study_hub/core/l10n/simulation_strings_hi.dart';
 import 'package:ntps_study_hub/features/auth/services/auth_controller.dart';
 import 'package:ntps_study_hub/features/profile/screens/profile_screen.dart';
+import 'package:ntps_study_hub/features/simulations/screens/simulation_runner_screen.dart';
 import 'package:ntps_study_hub/features/simulations/screens/simulations_hub_screen.dart';
 import 'package:ntps_study_hub/features/simulations/widgets/class_selector_bar.dart';
 import 'package:ntps_study_hub/models/simulation_item.dart';
@@ -1411,5 +1412,116 @@ void main() {
       isFalse,
     );
     service.dispose();
+  });
+
+  test('Chats vs People strictly separates active threads, known contacts & strangers', () {
+    final now = DateTime(2026, 12, 27, 12, 0);
+    final rooms = [
+      DirectChatRoom(
+        chatId: 'me_riya',
+        participants: const ['me', 'riya'],
+        participantNames: const {'me': 'Me', 'riya': 'Riya'},
+        participantGrades: const {'me': 'Class 12', 'riya': 'Class 12'},
+        lastMessage: 'See you in class!',
+        lastSenderId: 'riya',
+        lastMessageAt: now.subtract(const Duration(minutes: 5)),
+      ),
+      DirectChatRoom(
+        chatId: 'me_aman',
+        participants: const ['me', 'aman'],
+        participantNames: const {'me': 'Me', 'aman': 'Aman'},
+        participantGrades: const {'me': 'Class 12', 'aman': 'Class 12'},
+        lastMessage: 'Sure, sending notes',
+        lastSenderId: 'me',
+        lastMessageAt: now,
+      ),
+      DirectChatRoom(
+        chatId: 'me_kiran',
+        participants: const ['me', 'kiran'],
+        participantNames: const {'me': 'Me', 'kiran': 'Kiran'},
+        participantGrades: const {'me': 'Class 12', 'kiran': 'Class 11'},
+        lastMessage: '',
+        lastSenderId: '',
+        lastMessageAt: now.subtract(const Duration(hours: 2)),
+      ),
+    ];
+
+    final known = [
+      DirectoryUser(uid: 'riya', fullName: 'Riya', lastSeen: now),
+      DirectoryUser(uid: 'neha', fullName: 'Neha', lastSeen: now),
+    ];
+    final directory = [
+      ...known,
+      DirectoryUser(uid: 'stranger_99', fullName: 'Unknown Stranger', lastSeen: now),
+    ];
+
+    // Chats tab: active threads only, newest-first (Aman before Riya; Kiran excluded)
+    final activeChats = filterActiveChatRooms(rooms: rooms, myUid: 'me');
+    expect(activeChats.map((r) => r.chatId).toList(), ['me_aman', 'me_riya']);
+
+    // People tab: ONLY known/initiated contacts without active chats (Kiran & Neha).
+    // Active peer Riya is excluded, and public stranger_99 is excluded!
+    final people = filterKnownPeopleWithoutActiveChats(
+      myUid: 'me',
+      rooms: rooms,
+      knownContacts: known,
+      directory: directory,
+    );
+    expect(people.map((u) => u.uid).toList(), ['kiran', 'neha']);
+  });
+
+  test('DirectChatRoom, GroupChatSummary & DirectoryUser cache JSON round-trip', () {
+    final ts = DateTime.fromMillisecondsSinceEpoch(1798350000000);
+    final room = DirectChatRoom(
+      chatId: 'u1_u2',
+      participants: const ['u1', 'u2'],
+      participantNames: const {'u1': 'Aarav', 'u2': 'Meera'},
+      participantGrades: const {'u1': 'Class 12', 'u2': 'Class 12'},
+      lastMessage: 'Hello!',
+      lastSenderId: 'u2',
+      lastMessageAt: ts,
+    );
+    final parsedRoom = DirectChatRoom.fromCacheJson(room.toCacheJson());
+    expect(parsedRoom.chatId, room.chatId);
+    expect(parsedRoom.lastMessage, 'Hello!');
+    expect(parsedRoom.lastMessageAt, ts);
+
+    final group = GroupChatSummary(
+      roomId: 'main',
+      title: 'AARTAV Community',
+      lastMessage: 'Welcome all',
+      lastSenderName: 'Aarav',
+      lastMessageAt: ts,
+    );
+    final parsedGroup = GroupChatSummary.fromCacheJson(group.toCacheJson());
+    expect(parsedGroup.lastSenderName, 'Aarav');
+    expect(parsedGroup.lastMessageAt, ts);
+
+    final contact = DirectoryUser(
+      uid: 'u2',
+      fullName: 'Meera',
+      grade: 'Class 12',
+      board: 'CBSE',
+      lastSeen: ts,
+    );
+    final parsedContact = DirectoryUser.fromCacheJson(contact.toCacheJson());
+    expect(parsedContact.uid, 'u2');
+    expect(parsedContact.fullName, 'Meera');
+    expect(parsedContact.board, 'CBSE');
+  });
+
+  test('Simulations online-first error guard ignores subresources and distinguishes online vs offline', () {
+    expect(isFatalSimulationError(isForMainFrame: false), isFalse);
+    expect(isFatalSimulationError(isForMainFrame: null), isFalse);
+    expect(isFatalSimulationError(isForMainFrame: true), isTrue);
+
+    expect(
+      resolveSimulationFailureState(hasInternet: true),
+      SimLoadState.transientError,
+    );
+    expect(
+      resolveSimulationFailureState(hasInternet: false),
+      SimLoadState.offline,
+    );
   });
 }

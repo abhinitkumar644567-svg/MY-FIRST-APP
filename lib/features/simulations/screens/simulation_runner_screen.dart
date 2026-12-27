@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -16,9 +17,31 @@ import '../../../core/widgets/primary_button.dart';
 import '../../../models/simulation_item.dart';
 import '../widgets/simulation_canvas.dart';
 
+enum SimLoadState {
+  loading,
+  online,
+  transientError,
+  offline,
+}
+
+/// Pure helper: ignores subresource/asset errors so one slow font, favicon,
+/// or analytics request never marks an online user as offline.
+bool isFatalSimulationError({required bool? isForMainFrame}) {
+  return isForMainFrame == true;
+}
+
+/// Maps a confirmed main-frame load error + real connectivity check result to
+/// either [SimLoadState.offline] (truly no internet) or
+/// [SimLoadState.transientError] (online, retry directly inside WebView).
+SimLoadState resolveSimulationFailureState({required bool hasInternet}) {
+  return hasInternet ? SimLoadState.transientError : SimLoadState.offline;
+}
+
 /// Unified runner supporting:
-/// - `type: 'phet'` with embedded WebView + smooth hardware back navigation +
-///   instant offline CustomPainter fallback.
+/// - `type: 'phet'` online-first inside embedded WebView: ignores subresource
+///   errors, verifies real internet connectivity on main-frame failure, shows
+///   an inline Retry card on transient errors (never kicks to browser), and
+///   only activates offline lab fallback when truly offline.
 /// - `type: 'interactive_derivation'` with live canvas, parameter slider,
 ///   formula highlight, and interactive step-by-step derivation cards.
 class SimulationRunnerScreen extends StatefulWidget {
@@ -26,10 +49,12 @@ class SimulationRunnerScreen extends StatefulWidget {
     super.key,
     required this.item,
     required this.accentColor,
+    this.connectivityProbe,
   });
 
   final SimulationItem item;
   final Color accentColor;
+  final Future<bool> Function()? connectivityProbe;
 
   @override
   State<SimulationRunnerScreen> createState() => _SimulationRunnerScreenState();
@@ -38,9 +63,11 @@ class SimulationRunnerScreen extends StatefulWidget {
 class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
     with SingleTickerProviderStateMixin {
   WebViewController? _webController;
-  bool _webLoading = true;
-  bool _webError = false;
+  final _labScrollController = ScrollController(keepScrollOffset: true);
+
+  SimLoadState _simState = SimLoadState.loading;
   bool _showOfflineLab = false;
+  bool _checkingConnectivity = false;
 
   late double _paramValue;
   int _activeStep = 0;
@@ -66,7 +93,7 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
     if (_canUseWebView) {
       _initWebView();
     } else {
-      _webLoading = false;
+      _simState = SimLoadState.online;
       _showOfflineLab = true;
     }
   }
@@ -80,52 +107,110 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
           NavigationDelegate(
             onPageStarted: (_) {
               if (mounted) {
-                setState(() {
-                  _webLoading = true;
-                  _webError = false;
-                });
+                setState(() => _simState = SimLoadState.loading);
               }
             },
             onPageFinished: (_) {
-              if (mounted) setState(() => _webLoading = false);
-            },
-            onWebResourceError: (_) {
-              if (mounted) {
-                setState(() {
-                  _webLoading = false;
-                  _webError = true;
-                });
-                final l10n = context.readL10n;
-                AppNotifier.showOnce(
-                  context,
-                  key: 'sim_offline_${widget.item.id}',
-                  message: l10n.t(
-                    'sim.offlineToast',
-                    'Offline mode active — interactive visual lab ready below.',
-                  ),
-                );
+              if (mounted && _simState == SimLoadState.loading) {
+                setState(() => _simState = SimLoadState.online);
               }
+            },
+            onWebResourceError: (error) {
+              // Ignore subresource failures (fonts, favicons, analytics, CDN hiccups)
+              // so an online user is never falsely marked offline!
+              if (!isFatalSimulationError(isForMainFrame: error.isForMainFrame)) {
+                return;
+              }
+              unawaited(_handleMainFrameFailure());
             },
           ),
         )
         ..loadRequest(Uri.parse(widget.item.url!));
       _webController = ctrl;
     } catch (_) {
-      _webLoading = false;
-      _webError = true;
-      _showOfflineLab = true;
+      _simState = SimLoadState.transientError;
+    }
+  }
+
+  Future<bool> _hasInternetConnection() async {
+    final override = widget.connectivityProbe;
+    if (override != null) return override();
+    if (kIsWeb) return true;
+    for (final host in const ['phet.colorado.edu', 'dns.google']) {
+      try {
+        final result = await InternetAddress.lookup(host)
+            .timeout(const Duration(seconds: 3));
+        if (result.isNotEmpty && result.first.rawAddress.isNotEmpty) {
+          return true;
+        }
+      } catch (_) {
+        // Try fallback host before declaring device offline.
+      }
+    }
+    return false;
+  }
+
+  Future<void> _handleMainFrameFailure() async {
+    if (!mounted || _checkingConnectivity) return;
+    _checkingConnectivity = true;
+    try {
+      final hasInternet = await _hasInternetConnection();
+      if (!mounted) return;
+      final nextState = resolveSimulationFailureState(hasInternet: hasInternet);
+      setState(() => _simState = nextState);
+
+      final l10n = context.readL10n;
+      if (nextState == SimLoadState.offline) {
+        AppNotifier.showOnce(
+          context,
+          key: 'sim_offline_${widget.item.id}',
+          message: l10n.t(
+            'sim.offlineToast',
+            'No internet connection — interactive visual lab ready below.',
+          ),
+          cooldown: const Duration(seconds: 20),
+        );
+      } else {
+        AppNotifier.showOnce(
+          context,
+          key: 'sim_transient_${widget.item.id}',
+          message: l10n.t(
+            'sim.transientToast',
+            'Simulation took too long to load. Tap Retry to reload.',
+          ),
+          cooldown: const Duration(seconds: 20),
+        );
+      }
+    } finally {
+      _checkingConnectivity = false;
+    }
+  }
+
+  Future<void> _retryLiveSimulation() async {
+    final url = widget.item.url;
+    if (url == null || url.isEmpty) return;
+    setState(() {
+      _showOfflineLab = false;
+      _simState = SimLoadState.loading;
+    });
+    final ctrl = _webController;
+    if (ctrl != null) {
+      await ctrl.loadRequest(Uri.parse(url));
+    } else {
+      _initWebView();
     }
   }
 
   @override
   void dispose() {
     _animController.dispose();
+    _labScrollController.dispose();
     super.dispose();
   }
 
   Future<void> _handleBackNavigation() async {
     final ctrl = _webController;
-    if (!_showOfflineLab && ctrl != null) {
+    if (!_showOfflineLab && _simState != SimLoadState.offline && ctrl != null) {
       try {
         if (await ctrl.canGoBack()) {
           await ctrl.goBack();
@@ -174,7 +259,9 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final useWeb = _canUseWebView && !_showOfflineLab && !_webError;
+    final useWeb = _canUseWebView &&
+        !_showOfflineLab &&
+        _simState != SimLoadState.offline;
 
     return PopScope(
       canPop: false,
@@ -212,7 +299,8 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
                         ),
                         if (widget.item.hasExternalSim) ...[
                           IconButton(
-                            tooltip: _showOfflineLab
+                            tooltip: (_showOfflineLab ||
+                                    _simState == SimLoadState.offline)
                                 ? l10n.t(
                                     'sim.openLiveTooltip',
                                     'Open live simulation',
@@ -222,16 +310,16 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
                                     'Interactive lab view',
                                   ),
                             onPressed: () {
-                              setState(() {
-                                _showOfflineLab = !_showOfflineLab;
-                                if (!_showOfflineLab && _webError) {
-                                  _webError = false;
-                                  _webController?.reload();
-                                }
-                              });
+                              if (_showOfflineLab ||
+                                  _simState == SimLoadState.offline) {
+                                unawaited(_retryLiveSimulation());
+                              } else {
+                                setState(() => _showOfflineLab = true);
+                              }
                             },
                             icon: Icon(
-                              _showOfflineLab
+                              (_showOfflineLab ||
+                                      _simState == SimLoadState.offline)
                                   ? CupertinoIcons.globe
                                   : CupertinoIcons.slider_horizontal_3,
                               size: 19,
@@ -241,7 +329,7 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
                           IconButton(
                             tooltip: l10n.t(
                               'sim.browserOpenTooltip',
-                              'Open in browser',
+                              'Browse / External',
                             ),
                             onPressed: _openInBrowser,
                             icon: const Icon(
@@ -268,16 +356,81 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
   }
 
   Widget _buildWebView(BuildContext context) {
+    final l10n = context.l10n;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(22),
         child: Stack(
           children: [
-            if (_webController != null) WebViewWidget(controller: _webController!),
-            if (_webLoading)
+            if (_webController != null)
+              WebViewWidget(controller: _webController!),
+            if (_simState == SimLoadState.loading)
               const Center(
                 child: CircularProgressIndicator(strokeWidth: 2.2),
+              ),
+            if (_simState == SimLoadState.transientError)
+              Positioned.fill(
+                child: Container(
+                  color: context.colors.surface.withValues(alpha: 0.94),
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.all(24),
+                  child: GlassSurface(
+                    borderRadius: 24,
+                    padding: const EdgeInsets.all(22),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          CupertinoIcons.exclamationmark_circle,
+                          size: 36,
+                          color: widget.accentColor,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          l10n.t(
+                            'sim.loadRetryTitle',
+                            'Simulation could not finish loading',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: context.textStyles.titleMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          l10n.t(
+                            'sim.loadRetryBody',
+                            'You appear to be online. Retry inside the app or switch to the interactive visual lab.',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: context.textStyles.bodySmall,
+                        ),
+                        const SizedBox(height: 16),
+                        PrimaryButton(
+                          label: l10n.t('common.retry', 'Retry'),
+                          icon: CupertinoIcons.refresh,
+                          onPressed: () => unawaited(_retryLiveSimulation()),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            TextButton(
+                              onPressed: () =>
+                                  setState(() => _showOfflineLab = true),
+                              child: Text(
+                                l10n.t('sim.interactiveLab', 'Interactive Lab'),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _openInBrowser,
+                              child: Text(l10n.t('sim.browser', 'Browser')),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
           ],
         ),
@@ -292,10 +445,11 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
 
     return ListView(
       key: PageStorageKey('sim_runner_${item.id}'),
+      controller: _labScrollController,
       physics: const ClampingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 6, 20, 28),
       children: [
-        if (_webError && item.hasExternalSim) ...[
+        if (_simState == SimLoadState.offline && item.hasExternalSim) ...[
           GlassSurface(
             borderRadius: 18,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -311,10 +465,14 @@ class _SimulationRunnerScreenState extends State<SimulationRunnerScreen>
                   child: Text(
                     l10n.t(
                       'sim.offlineBanner',
-                      'Showing interactive visual view while offline.',
+                      'No internet connection. Showing interactive visual view.',
                     ),
                     style: context.textStyles.bodySmall,
                   ),
+                ),
+                TextButton(
+                  onPressed: () => unawaited(_retryLiveSimulation()),
+                  child: Text(l10n.t('common.retry', 'Retry')),
                 ),
                 TextButton(
                   onPressed: _openInBrowser,
@@ -553,55 +711,32 @@ class _StepCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return ElevatedSurfaceCard(
+    return GlassSurface(
       borderRadius: 20,
       padding: const EdgeInsets.all(16),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 28,
-            height: 28,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
               color: accent.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(10),
             ),
-            alignment: Alignment.center,
             child: Text(
-              '$stepNumber',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
+              'Step $stepNumber of $total',
+              style: context.textStyles.labelSmall?.copyWith(
                 color: accent,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  l10n.t(
-                    'sim.stepOf',
-                    'Step $stepNumber of $total',
-                    params: {'current': '$stepNumber', 'total': '$total'},
-                  ),
-                  style: context.textStyles.labelSmall?.copyWith(
-                    color: accent,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  text,
-                  style: context.textStyles.bodyMedium?.copyWith(
-                    color: context.colors.onSurface,
-                    height: 1.4,
-                  ),
-                ),
-              ],
+          const SizedBox(height: 10),
+          Text(
+            text,
+            style: context.textStyles.bodyMedium?.copyWith(
+              color: context.colors.onSurface,
+              height: 1.48,
             ),
           ),
         ],

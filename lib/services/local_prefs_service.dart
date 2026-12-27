@@ -245,4 +245,94 @@ class LocalPrefsService {
         .where((ms) => nowMs - ms < const Duration(hours: 1).inMilliseconds)
         .length;
   }
+
+  // ---------------------------------------------------------------------------
+  // Cache-first Chats & Known Contacts storage (per authenticated UID)
+  // ---------------------------------------------------------------------------
+
+  static const _cachedChatsPrefix = 'aartav_cached_chats_';
+  static const _cachedGroupKey = 'aartav_cached_group_summary';
+  static const _knownContactsPrefix = 'aartav_known_contacts_';
+
+  Future<void> saveCachedDirectChats(
+    String uid,
+    List<Map<String, dynamic>> roomsJson,
+  ) async {
+    final prefs = await _prefs();
+    await prefs.setString('$_cachedChatsPrefix$uid', jsonEncode(roomsJson));
+  }
+
+  Future<List<Map<String, dynamic>>> getCachedDirectChats(String uid) async {
+    final prefs = await _prefs();
+    final raw = prefs.getString('$_cachedChatsPrefix$uid');
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  Future<void> saveCachedGroupSummary(Map<String, dynamic> summaryJson) async {
+    final prefs = await _prefs();
+    await prefs.setString(_cachedGroupKey, jsonEncode(summaryJson));
+  }
+
+  Future<Map<String, dynamic>?> getCachedGroupSummary() async {
+    final prefs = await _prefs();
+    final raw = prefs.getString(_cachedGroupKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> saveKnownContacts(
+    String uid,
+    List<Map<String, dynamic>> contactsJson,
+  ) async {
+    final prefs = await _prefs();
+    await prefs.setString('$_knownContactsPrefix$uid', jsonEncode(contactsJson));
+  }
+
+  Future<List<Map<String, dynamic>>> getKnownContacts(String uid) async {
+    final prefs = await _prefs();
+    final raw = prefs.getString('$_knownContactsPrefix$uid');
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  Future<void> upsertKnownContact(
+    String uid,
+    Map<String, dynamic> contactJson,
+  ) async {
+    final peerUid = (contactJson['uid'] as String?) ?? '';
+    if (peerUid.isEmpty) return;
+    final list = await getKnownContacts(uid);
+    list.removeWhere((m) => m['uid'] == peerUid);
+    list.add(contactJson);
+    await saveKnownContacts(uid, list);
+  }
+
+  Future<void> removeKnownContact(String uid, String peerUid) async {
+    final list = await getKnownContacts(uid);
+    list.removeWhere((m) => m['uid'] == peerUid);
+    await saveKnownContacts(uid, list);
+  }
 }
