@@ -46,7 +46,7 @@ if (isReleaseBuildRequested && !hasReleaseKeystore) {
 
 android {
     namespace = "com.ntps.studyhub.ntps_study_hub"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
