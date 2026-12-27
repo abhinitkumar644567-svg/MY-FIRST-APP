@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -16,6 +18,7 @@ import '../../../models/user_profile.dart';
 import '../../../services/app_update_service.dart';
 import '../../../services/firestore_service.dart';
 import '../../../services/local_prefs_service.dart';
+import '../../../services/push_notification_service.dart';
 import '../../study/screens/notes_screen.dart';
 import '../../study/screens/subject_detail_screen.dart';
 import '../../tests/screens/quick_math_test_screen.dart';
@@ -117,6 +120,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       });
       if (shouldPromptDialog) {
         _promptedUpdateCode = info.versionCode;
+        try {
+          unawaited(context.read<PushNotificationService>().notifyAppUpdate(info));
+        } on ProviderNotFoundException {
+          // Safe no-op in isolated widget tests without PushNotificationService.
+        }
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || _availableUpdate?.versionCode != info.versionCode) {
             return;

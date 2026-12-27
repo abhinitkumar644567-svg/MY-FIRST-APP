@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import 'core/l10n/locale_provider.dart';
 import 'core/theme/theme_provider.dart';
 import 'services/firebase_service.dart';
 import 'services/local_prefs_service.dart';
+import 'services/push_notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,6 +49,10 @@ Future<void> main() async {
   final themeProvider = results[0] as ThemeProvider;
   final localeProvider = results[1] as LocaleProvider;
   final firebaseReady = results[2] as bool;
+
+  if (firebaseReady && !kIsWeb) {
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  }
 
   runApp(
     NtpsStudyHubApp(

@@ -625,6 +625,17 @@ class LocalPreviewFirestoreService implements FirestoreService {
   }
 
   @override
+  Stream<LeaderboardEntry?> streamLeaderboardEntry(String uid) async* {
+    yield null;
+  }
+
+  @override
+  Future<void> addFcmToken(String uid, String token) async {}
+
+  @override
+  Future<void> removeFcmToken(String uid, String token) async {}
+
+  @override
   Future<int> batchSyncPointsAndLeaderboard({
     required UserProfile profile,
     required List<PointEvent> pendingEvents,
@@ -750,6 +761,9 @@ class LocalPreviewAuthService implements AuthService {
 
   @override
   Future<void> ensureProfileSynced(User user) async {}
+
+  @override
+  void setBeforeSignOut(Future<void> Function(String uid)? callback) {}
 
   @override
   Future<void> signOut() async {}

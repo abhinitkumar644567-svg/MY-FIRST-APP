@@ -40,7 +40,18 @@ abstract final class AppConstants {
   static const String geminiModelPref = 'mebai_gemini_model';
   static const String cachedProfilePrefix = 'aartav_cached_profile_';
   static const String localAiQuotaPrefix = 'aartav_ai_quota_';
+  static const String notifPermissionPromptedKey =
+      'aartav_notif_permission_prompted_at';
+  static const String notifiedUpdateCodeKey = 'aartav_notified_update_code';
   static const String defaultGeminiModel = 'gemini-4-hydrogen';
+
+  // Push & system notification channel constants
+  static const String notificationChannelId = 'lerno_alerts';
+  static const String notificationChannelName = 'Lerno & AARTAV Alerts';
+  static const String notificationChannelDescription =
+      'Chat messages, leaderboard updates, and app update alerts.';
+  static const String fcmUpdatesTopic = 'lerno_updates';
+  static const String fcmTokensField = 'fcmTokens';
 
   // Per-user daily limit on the SHARED app Gemini API (~100 students/day
   // within free-tier budget). Users who enter their own BYOK key bypass this.

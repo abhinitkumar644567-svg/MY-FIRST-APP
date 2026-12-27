@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
@@ -7,9 +10,13 @@ import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/ios_bottom_nav.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../models/user_profile.dart';
+import '../../../services/firestore_service.dart';
 import '../../../services/local_prefs_service.dart';
+import '../../../services/push_notification_service.dart';
 import '../../ai_chat/screens/ai_chat_screen.dart';
+import '../../chat/screens/chat_room_screen.dart';
 import '../../chat/screens/chats_screen.dart';
+import '../../leaderboard/screens/leaderboard_screen.dart';
 import '../../profile/screens/edit_profile_screen.dart';
 import '../../profile/screens/profile_screen.dart';
 import '../../study/screens/study_screen.dart';
@@ -31,11 +38,89 @@ class _MainShellScreenState extends State<MainShellScreen> {
   final _prefs = const LocalPrefsService();
   int _currentIndex = 0;
   bool _checkedPrompt = false;
+  PushNotificationService? _pushService;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowProfilePopup());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeShowProfilePopup();
+      _initNotifications();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant MainShellScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.userProfile.uid != widget.userProfile.uid) {
+      unawaited(_initNotifications());
+    }
+  }
+
+  @override
+  void dispose() {
+    _pushService?.detachRouter();
+    super.dispose();
+  }
+
+  Future<void> _initNotifications() async {
+    if (!mounted) return;
+    try {
+      final push = context.read<PushNotificationService>();
+      final firestore = context.read<FirestoreService>();
+      _pushService = push;
+      push.attachRouter(_handleNotificationTap);
+      await push.initializeForUser(
+        profile: widget.userProfile,
+        firestore: firestore,
+      );
+    } on ProviderNotFoundException {
+      // Safe no-op in isolated widget tests without PushNotificationService.
+    } catch (e) {
+      debugPrint('Notification setup skipped: $e');
+    }
+  }
+
+  void _handleNotificationTap(NotificationRoute route) {
+    if (!mounted) return;
+    final profile = widget.userProfile;
+    switch (route.type) {
+      case NotificationTypes.chatMessage:
+        if (route.isGroup) {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => ChatRoomScreen.group(me: profile),
+            ),
+          );
+        } else if (route.chatId.isNotEmpty) {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => ChatRoomScreen.direct(
+                me: profile,
+                chatId: route.chatId,
+                peerUid: route.peerUid,
+                peerName:
+                    route.peerName.isNotEmpty ? route.peerName : 'Student',
+                peerGrade: route.peerGrade,
+              ),
+            ),
+          );
+        } else {
+          _selectTab(1);
+        }
+      case NotificationTypes.leaderboardUpdate:
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => LeaderboardScreen(profile: profile),
+          ),
+        );
+      case NotificationTypes.aiUpdate:
+        _selectTab(3);
+      case NotificationTypes.appUpdate:
+        _selectTab(0);
+      default:
+        break;
+    }
   }
 
   Future<void> _maybeShowProfilePopup() async {

@@ -13,6 +13,7 @@ import '../../../models/chat_models.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/firestore_service.dart';
+import '../../../services/push_notification_service.dart';
 import '../../../services/send_sound_service.dart';
 
 /// Polished WhatsApp-style chat room screen supporting both 1-to-1 Personal
@@ -71,6 +72,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     '🎯', '💡', '✅', '🚀', '😊', '🤔', '💯', '🎉',
   ];
 
+  PushNotificationService? _pushService;
+
   @override
   void initState() {
     super.initState();
@@ -79,6 +82,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ? firestore.streamGroupMessages()
         : firestore.streamDirectMessages(widget.chatId);
     _scrollController.addListener(_handleScroll);
+    try {
+      _pushService = context.read<PushNotificationService>();
+      _pushService?.setActiveChat(widget.chatId);
+    } on ProviderNotFoundException {
+      // Safe no-op in isolated widget tests without PushNotificationService.
+    }
   }
 
   void _handleScroll() {
@@ -93,6 +102,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   void dispose() {
+    if (_pushService?.activeChatId == widget.chatId) {
+      _pushService?.setActiveChat(null);
+    }
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
     _messageController.dispose();

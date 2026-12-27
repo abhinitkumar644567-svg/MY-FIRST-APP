@@ -26,6 +26,7 @@ rules_version = '2';
 //   - city: string | null (optional, 0..80 chars)
 //   - goal: string | null (optional, 0..300 chars)
 //   - profileCompleted: bool (required)
+//   - fcmTokens: list<string> (optional, <= 10 items, each 1..1024 chars; owner update only)
 //
 // Collection: userDirectory/{uid}
 // Document ID: Firebase Auth UID (public non-PII identity for chat discovery)
@@ -380,6 +381,26 @@ service cloud.firestore {
               isValidStringRange(mapData[participants[1]], minLen, maxLen));
     }
 
+    // Validate an optional list of FCM registration tokens (max 10 non-empty bounded strings).
+    function isValidFcmToken(value) {
+      return isValidStringRange(value, 1, 1024);
+    }
+
+    function isValidFcmTokensList(tokens) {
+      return tokens is list &&
+             tokens.size() <= 10 &&
+             (tokens.size() < 1 || isValidFcmToken(tokens[0])) &&
+             (tokens.size() < 2 || isValidFcmToken(tokens[1])) &&
+             (tokens.size() < 3 || isValidFcmToken(tokens[2])) &&
+             (tokens.size() < 4 || isValidFcmToken(tokens[3])) &&
+             (tokens.size() < 5 || isValidFcmToken(tokens[4])) &&
+             (tokens.size() < 6 || isValidFcmToken(tokens[5])) &&
+             (tokens.size() < 7 || isValidFcmToken(tokens[6])) &&
+             (tokens.size() < 8 || isValidFcmToken(tokens[7])) &&
+             (tokens.size() < 9 || isValidFcmToken(tokens[8])) &&
+             (tokens.size() < 10 || isValidFcmToken(tokens[9]));
+    }
+
     // ===============================================================
     // Domain Validators (invoked in BOTH create and update rules)
     // ===============================================================
@@ -412,7 +433,8 @@ service cloud.firestore {
         'school',
         'city',
         'goal',
-        'profileCompleted'
+        'profileCompleted',
+        'fcmTokens'
       ];
       return hasRequiredFields(data, required) &&
              hasOnlyAllowedFields(data, allowed) &&
@@ -433,7 +455,8 @@ service cloud.firestore {
              isValidNullableString(data, 'school', 0, 120) &&
              isValidNullableString(data, 'city', 0, 80) &&
              isValidNullableString(data, 'goal', 0, 300) &&
-             data.profileCompleted is bool;
+             data.profileCompleted is bool &&
+             (!('fcmTokens' in data) || isValidFcmTokensList(data.fcmTokens));
     }
 
     function isValidUserDirectory(data, uid) {
@@ -1030,7 +1053,8 @@ service cloud.firestore {
             'city',
             'goal',
             'profileCompleted',
-            'lastLogin'
+            'lastLogin',
+            'fcmTokens'
           ]) &&
           areImmutableFieldsUnchanged([
             'uid',

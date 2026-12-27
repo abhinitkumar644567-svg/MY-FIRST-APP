@@ -41,6 +41,13 @@ class AuthService {
   DateTime? _cachedTokenAt;
   String? _cachedTokenUid;
   Future<String?>? _inFlightTokenRefresh;
+  Future<void> Function(String uid)? _onBeforeSignOut;
+
+  /// Optional callback invoked before Firebase Auth signs out (used to
+  /// detach the device's FCM token from `users/{uid}.fcmTokens`).
+  void setBeforeSignOut(Future<void> Function(String uid)? callback) {
+    _onBeforeSignOut = callback;
+  }
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
 
@@ -416,6 +423,13 @@ class AuthService {
   Future<void> signOut() async {
     final uid = _auth.currentUser?.uid;
     _clearTokenCache();
+    if (uid != null && _onBeforeSignOut != null) {
+      try {
+        await _onBeforeSignOut!(uid).timeout(const Duration(seconds: 3));
+      } catch (e) {
+        debugPrint('Non-fatal pre-sign-out hook skipped: $e');
+      }
+    }
     try {
       await _auth.signOut();
       if (uid != null) {

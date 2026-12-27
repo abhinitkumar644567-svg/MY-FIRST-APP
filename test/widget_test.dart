@@ -30,6 +30,7 @@ import 'package:ntps_study_hub/services/math_quiz_generator.dart';
 import 'package:ntps_study_hub/core/utils/app_notifier.dart';
 import 'package:ntps_study_hub/services/offline_ai_engine.dart';
 import 'package:ntps_study_hub/services/points_queue_service.dart';
+import 'package:ntps_study_hub/services/push_notification_service.dart';
 import 'package:ntps_study_hub/services/send_sound_service.dart';
 import 'package:ntps_study_hub/core/l10n/app_strings.dart';
 import 'package:ntps_study_hub/core/l10n/locale_provider.dart';
@@ -1292,5 +1293,123 @@ void main() {
     expect(find.text('Downloading 8.0 / 20.0 MB...'), findsOneWidget);
     expect(dismissed, isFalse);
     expect(tester.takeException(), isNull);
+  });
+
+  test('NotificationRoute round-trips direct, group, leaderboard & update payloads', () {
+    const direct = NotificationRoute(
+      type: NotificationTypes.chatMessage,
+      notificationId: 'chat_abc_123',
+      chatId: 'abc',
+      peerUid: 'u2',
+      peerName: 'Riya',
+      peerGrade: 'Class 12',
+    );
+    final parsedDirect = NotificationRoute.tryParsePayload(direct.encode());
+    expect(parsedDirect, isNotNull);
+    expect(parsedDirect!.type, NotificationTypes.chatMessage);
+    expect(parsedDirect.chatId, 'abc');
+    expect(parsedDirect.peerUid, 'u2');
+    expect(parsedDirect.peerName, 'Riya');
+    expect(parsedDirect.isGroup, isFalse);
+
+    final parsedGroup = NotificationRoute.fromMap({
+      'type': 'chat_message',
+      'roomId': 'main',
+      'senderName': 'Aman',
+    });
+    expect(parsedGroup!.isGroup, isTrue);
+    expect(parsedGroup.chatId, 'main');
+
+    const lb = NotificationRoute(
+      type: NotificationTypes.leaderboardUpdate,
+      notificationId: 'lb_u1_400',
+    );
+    expect(
+      NotificationRoute.tryParsePayload(lb.encode())!.type,
+      NotificationTypes.leaderboardUpdate,
+    );
+
+    const upd = NotificationRoute(
+      type: NotificationTypes.appUpdate,
+      versionCode: 112,
+    );
+    final parsedUpd = NotificationRoute.tryParsePayload(upd.encode());
+    expect(parsedUpd!.type, NotificationTypes.appUpdate);
+    expect(parsedUpd.versionCode, 112);
+
+    expect(NotificationRoute.tryParsePayload('not-json'), isNull);
+    expect(NotificationRoute.fromMap({}), isNull);
+  });
+
+  test('NotificationDeduplicator suppresses duplicate IDs inside cooldown', () {
+    final deduper = NotificationDeduplicator(
+      idCooldown: const Duration(minutes: 2),
+    );
+    final t0 = DateTime(2026, 12, 27, 10, 0);
+    expect(deduper.shouldShow('chat_1_99', now: t0), isTrue);
+    expect(
+      deduper.shouldShow('chat_1_99', now: t0.add(const Duration(seconds: 30))),
+      isFalse,
+    );
+    expect(deduper.shouldShow('chat_1_100', now: t0), isTrue);
+    expect(
+      deduper.shouldShow('chat_1_99', now: t0.add(const Duration(minutes: 3))),
+      isTrue,
+    );
+  });
+
+  test('PushNotificationService suppresses alerts only for the active chat room', () {
+    final service = PushNotificationService(isAndroidOverride: false);
+    service.setActiveChat('room_a');
+
+    expect(
+      service.shouldSuppressForeground(
+        route: const NotificationRoute(
+          type: NotificationTypes.chatMessage,
+          chatId: 'room_a',
+        ),
+      ),
+      isTrue,
+    );
+    expect(
+      service.shouldSuppressForeground(
+        route: const NotificationRoute(
+          type: NotificationTypes.chatMessage,
+          chatId: 'room_b',
+        ),
+      ),
+      isFalse,
+    );
+    expect(
+      service.shouldSuppressForeground(
+        route: const NotificationRoute(
+          type: NotificationTypes.leaderboardUpdate,
+        ),
+      ),
+      isFalse,
+    );
+
+    service.setActiveChat('main');
+    expect(
+      service.shouldSuppressForeground(
+        route: const NotificationRoute(
+          type: NotificationTypes.chatMessage,
+          isGroup: true,
+        ),
+      ),
+      isTrue,
+    );
+
+    service.setActiveChat(null);
+    expect(
+      service.shouldSuppressForeground(
+        route: const NotificationRoute(
+          type: NotificationTypes.chatMessage,
+          chatId: 'room_a',
+        ),
+      ),
+      isFalse,
+    );
+    service.dispose();
   });
 }

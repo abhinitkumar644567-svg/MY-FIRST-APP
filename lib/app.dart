@@ -14,6 +14,7 @@ import 'services/auth_service.dart';
 import 'services/firebase_service.dart';
 import 'services/firestore_service.dart';
 import 'services/local_preview_services.dart';
+import 'services/push_notification_service.dart';
 
 class NtpsStudyHubApp extends StatefulWidget {
   const NtpsStudyHubApp({
@@ -37,6 +38,7 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
   // Memoize services so rebuilds never allocate duplicate instances or reset listeners.
   FirestoreService? _firestoreService;
   AuthService? _authService;
+  PushNotificationService? _pushService;
   LocalPreviewFirestoreService? _previewFirestore;
   LocalPreviewAuthService? _previewAuth;
   LocaleProvider? _fallbackLocaleProvider;
@@ -46,6 +48,7 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
 
   @override
   void dispose() {
+    _pushService?.dispose();
     _previewFirestore?.dispose();
     _fallbackLocaleProvider?.dispose();
     super.dispose();
@@ -59,6 +62,11 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
         if (ok) {
           _firestoreService ??= FirestoreService();
           _authService ??= AuthService(firestoreService: _firestoreService);
+          _pushService ??= PushNotificationService();
+          _authService!.setBeforeSignOut(
+            (uid) =>
+                _pushService!.removeTokenOnSignOut(uid, _firestoreService!),
+          );
         }
       });
     }
@@ -142,12 +150,17 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
     final firestoreService = _firestoreService ??= FirestoreService();
     final authService =
         _authService ??= AuthService(firestoreService: firestoreService);
+    final pushService = _pushService ??= PushNotificationService();
+    authService.setBeforeSignOut(
+      (uid) => pushService.removeTokenOnSignOut(uid, firestoreService),
+    );
 
     return MultiProvider(
       providers: [
         ...baseProviders,
         Provider<FirestoreService>.value(value: firestoreService),
         Provider<AuthService>.value(value: authService),
+        Provider<PushNotificationService>.value(value: pushService),
         ChangeNotifierProvider<AuthController>(
           create: (_) => AuthController(
             authService: authService,

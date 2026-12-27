@@ -856,6 +856,34 @@ class FirestoreService {
     });
   }
 
+  /// Watches only the current user's leaderboard document for low-read
+  /// real-time points/rank delta alerts.
+  Stream<LeaderboardEntry?> streamLeaderboardEntry(String uid) {
+    return _db
+        .collection(AppConstants.leaderboardCollection)
+        .doc(uid)
+        .snapshots()
+        .map((doc) => doc.exists ? LeaderboardEntry.fromFirestore(doc) : null);
+  }
+
+  /// Adds a device FCM registration token to `users/{uid}.fcmTokens`.
+  Future<void> addFcmToken(String uid, String token) async {
+    final clean = token.trim();
+    if (uid.trim().isEmpty || clean.isEmpty) return;
+    await _userDoc(uid).update({
+      AppConstants.fcmTokensField: FieldValue.arrayUnion([clean]),
+    });
+  }
+
+  /// Removes a device FCM registration token from `users/{uid}.fcmTokens`.
+  Future<void> removeFcmToken(String uid, String token) async {
+    final clean = token.trim();
+    if (uid.trim().isEmpty || clean.isEmpty) return;
+    await _userDoc(uid).update({
+      AppConstants.fcmTokensField: FieldValue.arrayRemove([clean]),
+    });
+  }
+
   /// Writes deduplicated `pointEvents/{eventId}` documents and monotonically
   /// updates `leaderboard/{uid}` (strictly capped <= 500 pts delta per batch).
   Future<int> batchSyncPointsAndLeaderboard({
