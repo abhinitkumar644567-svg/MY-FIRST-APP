@@ -10,6 +10,7 @@ import 'features/auth/screens/firebase_setup_screen.dart';
 import 'features/auth/services/auth_controller.dart';
 import 'features/home/screens/main_shell_screen.dart';
 import 'models/user_profile.dart';
+import 'services/admin_access_service.dart';
 import 'services/auth_service.dart';
 import 'services/firebase_service.dart';
 import 'services/firestore_service.dart';
@@ -38,6 +39,7 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
   // Memoize services so rebuilds never allocate duplicate instances or reset listeners.
   FirestoreService? _firestoreService;
   AuthService? _authService;
+  AdminRoleProvider? _adminRoleProvider;
   PushNotificationService? _pushService;
   LocalPreviewFirestoreService? _previewFirestore;
   LocalPreviewAuthService? _previewAuth;
@@ -48,6 +50,7 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
 
   @override
   void dispose() {
+    _adminRoleProvider?.dispose();
     _pushService?.dispose();
     _previewFirestore?.dispose();
     _fallbackLocaleProvider?.dispose();
@@ -62,6 +65,7 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
         if (ok) {
           _firestoreService ??= FirestoreService();
           _authService ??= AuthService(firestoreService: _firestoreService);
+          _adminRoleProvider ??= AdminRoleProvider();
           _pushService ??= PushNotificationService();
           _authService!.setBeforeSignOut(
             (uid) =>
@@ -83,12 +87,15 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
       final previewFirestore =
           _previewFirestore ??= LocalPreviewFirestoreService();
       final previewAuth = _previewAuth ??= const LocalPreviewAuthService();
+      final previewAdmin =
+          _adminRoleProvider ??= AdminRoleProvider(autoBind: false);
 
       return MultiProvider(
         providers: [
           ...baseProviders,
           Provider<FirestoreService>.value(value: previewFirestore),
           Provider<AuthService>.value(value: previewAuth),
+          ChangeNotifierProvider<AdminRoleProvider>.value(value: previewAdmin),
           ChangeNotifierProvider<AuthController>(
             create: (_) => AuthController(
               authService: previewAuth,
@@ -162,10 +169,12 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
     final firestoreService = _firestoreService ??= FirestoreService();
     final authService =
         _authService ??= AuthService(firestoreService: firestoreService);
+    final adminRoleProvider = _adminRoleProvider ??= AdminRoleProvider();
     final pushService = _pushService ??= PushNotificationService();
-    authService.setBeforeSignOut(
-      (uid) => pushService.removeTokenOnSignOut(uid, firestoreService),
-    );
+    authService.setBeforeSignOut((uid) async {
+      adminRoleProvider.reset();
+      await pushService.removeTokenOnSignOut(uid, firestoreService);
+    });
 
     return MultiProvider(
       providers: [
@@ -173,6 +182,9 @@ class _NtpsStudyHubAppState extends State<NtpsStudyHubApp> {
         Provider<FirestoreService>.value(value: firestoreService),
         Provider<AuthService>.value(value: authService),
         Provider<PushNotificationService>.value(value: pushService),
+        ChangeNotifierProvider<AdminRoleProvider>.value(
+          value: adminRoleProvider,
+        ),
         ChangeNotifierProvider<AuthController>(
           create: (_) => AuthController(
             authService: authService,

@@ -177,8 +177,9 @@ rules_version = '2';
 //   - updatedAt: timestamp (required, must equal request.time)
 //
 // Collection: tests/{testId}
-// Read: authenticated users | Write: isAdminGroup()
+// Read: authenticated users if published (or isPublished absent) or isAdminGroup() | Write: isAdminGroup()
 // Fields:
+//   - id: string (optional, 1..128 chars)
 //   - title: string (required, 1..200 chars)
 //   - subjectId: string (required, 1..100 chars)
 //   - description: string (required, 0..2000 chars)
@@ -187,6 +188,23 @@ rules_version = '2';
 //   - scheduledAt: timestamp (required)
 //   - difficulty: string (required, 1..50 chars)
 //   - questions: list (optional, <= 200 items, elements must be maps)
+//   - isPublished: bool (optional)
+//   - visibility: string (optional, 1..30 chars)
+//   - createdAt: timestamp (optional)
+//   - updatedAt: timestamp (optional)
+//   - createdByUid: string (optional, 1..128 chars)
+//   - createdByEmail: string (optional, 0..254 chars)
+//   - subject: string (optional, 1..100 chars)
+//   - examType: string (optional, 1..60 chars)
+//   - chapter: string (optional, 0..200 chars)
+//   - order: int (optional, 0..500)
+//   - slotNumber: int (optional, 1..50)
+//   - questionCount: int (optional, 0..300)
+//   - durationSeconds: int (optional, 60..7200)
+//   - isActive: bool (optional)
+//
+// Subcollection: tests/{testId}/questions/{questionId}
+// Read: authenticated users if parent test is published (or isPublished absent) or isAdminGroup() | Write: isAdminGroup()
 //
 // Collection: announcements/{announcementId}
 // Read: authenticated users | Write: verified admin custom claim only
@@ -291,7 +309,7 @@ rules_version = '2';
 //   - updatedAt: timestamp (optional)
 //
 // Subcollection: cuetSubjects/{subjectId}/tests/{testId}
-// Read: authenticated users | Write: isAdminGroup()
+// Read: authenticated users if published (or isPublished absent) or isAdminGroup() | Write: isAdminGroup()
 // Fields:
 //   - id: string (optional, 1..128 chars)
 //   - title: string (required, 1..200 chars)
@@ -304,19 +322,33 @@ rules_version = '2';
 //   - questions: list (optional, <= 300 items, elements must be maps)
 //   - isActive: bool (optional)
 //   - updatedAt: timestamp (optional)
+//   - isPublished: bool (optional)
+//   - visibility: string (optional, 1..30 chars)
+//   - createdAt: timestamp (optional)
+//   - createdByUid: string (optional, 1..128 chars)
+//   - createdByEmail: string (optional, 0..254 chars)
+//   - subject: string (optional, 1..100 chars)
+//   - examType: string (optional, 1..60 chars)
+//   - chapter: string (optional, 0..200 chars)
+//   - order: int (optional, 0..500)
+//   - durationMinutes: int (optional, 1..360)
+//   - totalMarks: int (optional, 0..2000)
 //
-// Collection: admins/{emailDoc}
-// Document ID: Lowercase admin Gmail/email address (managed via Console/Admin SDK only)
-// Access: get by verified matching email or admin claim | list: denied | write: denied
+// Subcollection: cuetSubjects/{subjectId}/tests/{testId}/questions/{questionId}
+// Read: authenticated users if parent test is published (or isPublished absent) or isAdminGroup() | Write: isAdminGroup()
+//
+// Collection: admins/{docId}
+// Document ID: Lowercase admin Gmail/email address (or auto-ID with normalized email field)
+// Access: get by verified matching email or admin claim | list by verified matching email field or admin claim | write: isAdmin() only
 //
 // Collection: community_chats/{roomId}
 // Read: authenticated users | Create/Update/Delete: isAdminGroup()
 //
 // Subcollection: community_chats/{roomId}/messages/{msgId}
-// Read: authenticated users | Create/Update/Delete: isAdminGroup()
+// Read: authenticated users | Create: isAdminGroup() with senderId == auth.uid | Update/Delete: isAdminGroup()
 //
 // Collection: cuet_tests/{docId}
-// Read: authenticated users | Create/Update/Delete: isAdminGroup()
+// Read: authenticated users if published (or isPublished absent) or isAdminGroup() | Create/Update/Delete: isAdminGroup()
 //
 // ===============================================================
 
@@ -936,6 +968,7 @@ service cloud.firestore {
         'difficulty'
       ];
       let allowed = [
+        'id',
         'title',
         'subjectId',
         'description',
@@ -943,10 +976,25 @@ service cloud.firestore {
         'totalMarks',
         'scheduledAt',
         'difficulty',
-        'questions'
+        'questions',
+        'isPublished',
+        'visibility',
+        'createdAt',
+        'updatedAt',
+        'createdByUid',
+        'createdByEmail',
+        'subject',
+        'examType',
+        'chapter',
+        'order',
+        'slotNumber',
+        'questionCount',
+        'durationSeconds',
+        'isActive'
       ];
       return hasRequiredFields(data, required) &&
              hasOnlyAllowedFields(data, allowed) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
              isValidStringRange(data.title, 1, 200) &&
              isValidSubjectId(data.subjectId) &&
              isValidStringRange(data.description, 0, 2000) &&
@@ -957,7 +1005,21 @@ service cloud.firestore {
              (!('questions' in data) ||
               (data.questions is list &&
                data.questions.size() <= 200 &&
-               (data.questions.size() == 0 || data.questions[0] is map)));
+               (data.questions.size() == 0 || data.questions[0] is map))) &&
+             (!('isPublished' in data) || data.isPublished is bool) &&
+             isValidOptionalString(data, 'visibility', 1, 30) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+             isValidOptionalString(data, 'createdByUid', 1, 128) &&
+             isValidOptionalString(data, 'createdByEmail', 0, 254) &&
+             isValidOptionalString(data, 'subject', 1, 100) &&
+             isValidOptionalString(data, 'examType', 1, 60) &&
+             isValidOptionalString(data, 'chapter', 0, 200) &&
+             (!('order' in data) || isValidIntRange(data.order, 0, 500)) &&
+             (!('slotNumber' in data) || isValidIntRange(data.slotNumber, 1, 50)) &&
+             (!('questionCount' in data) || isValidIntRange(data.questionCount, 0, 300)) &&
+             (!('durationSeconds' in data) || isValidIntRange(data.durationSeconds, 60, 7200)) &&
+             (!('isActive' in data) || data.isActive is bool);
     }
 
     function isValidAnnouncement(data) {
@@ -1203,7 +1265,18 @@ service cloud.firestore {
         'jsonUrl',
         'questions',
         'isActive',
-        'updatedAt'
+        'updatedAt',
+        'isPublished',
+        'visibility',
+        'createdAt',
+        'createdByUid',
+        'createdByEmail',
+        'subject',
+        'examType',
+        'chapter',
+        'order',
+        'durationMinutes',
+        'totalMarks'
       ];
       return hasRequiredFields(data, ['title']) &&
              hasOnlyAllowedFields(data, allowed) &&
@@ -1221,7 +1294,18 @@ service cloud.firestore {
                data.questions.size() <= 300 &&
                (data.questions.size() == 0 || data.questions[0] is map))) &&
              (!('isActive' in data) || data.isActive is bool) &&
-             (!('updatedAt' in data) || data.updatedAt is timestamp);
+             (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+             (!('isPublished' in data) || data.isPublished is bool) &&
+             isValidOptionalString(data, 'visibility', 1, 30) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             isValidOptionalString(data, 'createdByUid', 1, 128) &&
+             isValidOptionalString(data, 'createdByEmail', 0, 254) &&
+             isValidOptionalString(data, 'subject', 1, 100) &&
+             isValidOptionalString(data, 'examType', 1, 60) &&
+             isValidOptionalString(data, 'chapter', 0, 200) &&
+             (!('order' in data) || isValidIntRange(data.order, 0, 500)) &&
+             (!('durationMinutes' in data) || isValidIntRange(data.durationMinutes, 1, 360)) &&
+             (!('totalMarks' in data) || isValidIntRange(data.totalMarks, 0, 2000));
     }
 
     // ===============================================================
@@ -1447,20 +1531,28 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // Admin Email Allowlist (Console/Admin SDK managed; read-only)
+    // Admin Email Allowlist (verified email read/query; custom-claim admin write)
     // ===============================================================
 
-    match /admins/{emailDoc} {
-      allow get: if (isAuthenticated() &&
+    match /admins/{docId} {
+      allow get: if isAdmin() ||
+                    (isAuthenticated() &&
                      'email' in request.auth.token &&
                      request.auth.token.email is string &&
                      'email_verified' in request.auth.token &&
                      request.auth.token.email_verified == true &&
                      request.auth.token.email.trim().lower().size() > 0 &&
-                     request.auth.token.email.trim().lower() == emailDoc.lower()) ||
-                    isAdmin();
-      allow list: if false;
-      allow write: if false;
+                     request.auth.token.email.trim().lower() == docId.lower());
+      allow list: if isAdmin() ||
+                     (isAuthenticated() &&
+                      'email' in request.auth.token &&
+                      request.auth.token.email is string &&
+                      'email_verified' in request.auth.token &&
+                      request.auth.token.email_verified == true &&
+                      'email' in resource.data &&
+                      resource.data.email is string &&
+                      resource.data.email == request.auth.token.email.trim().lower());
+      allow write: if isAdmin();
     }
 
     // ===============================================================
@@ -1473,7 +1565,11 @@ service cloud.firestore {
 
       match /messages/{msgId} {
         allow read: if isAuthenticated();
-        allow create, update, delete: if isAdminGroup();
+        allow create: if isAdminGroup() &&
+                         'senderId' in request.resource.data &&
+                         request.resource.data.senderId is string &&
+                         request.resource.data.senderId == request.auth.uid;
+        allow update, delete: if isAdminGroup();
       }
     }
 
@@ -1503,9 +1599,21 @@ service cloud.firestore {
     // ===============================================================
 
     match /tests/{testId} {
-      allow read: if isAuthenticated();
+      allow read: if isAuthenticated() &&
+                     (!('isPublished' in resource.data) ||
+                      resource.data.isPublished == true ||
+                      isAdminGroup());
       allow create, update: if isAdminGroup() && isValidTest(request.resource.data);
       allow delete: if isAdminGroup();
+
+      match /questions/{questionId} {
+        allow read: if isAuthenticated() &&
+                       (isAdminGroup() ||
+                        (exists(/databases/$(database)/documents/tests/$(testId)) &&
+                         (!('isPublished' in get(/databases/$(database)/documents/tests/$(testId)).data) ||
+                          get(/databases/$(database)/documents/tests/$(testId)).data.isPublished == true)));
+        allow create, update, delete: if isAdminGroup();
+      }
     }
 
     match /announcements/{announcementId} {
@@ -1552,7 +1660,10 @@ service cloud.firestore {
     }
 
     match /cuet_tests/{docId} {
-      allow read: if isAuthenticated();
+      allow read: if isAuthenticated() &&
+                     (!('isPublished' in resource.data) ||
+                      resource.data.isPublished == true ||
+                      isAdminGroup());
       allow create, update, delete: if isAdminGroup();
     }
 
@@ -1568,9 +1679,21 @@ service cloud.firestore {
       allow delete: if isAdminGroup();
 
       match /tests/{testId} {
-        allow read: if isAuthenticated();
+        allow read: if isAuthenticated() &&
+                       (!('isPublished' in resource.data) ||
+                        resource.data.isPublished == true ||
+                        isAdminGroup());
         allow create, update: if isAdminGroup() && isValidCuetTest(request.resource.data, subjectId);
         allow delete: if isAdminGroup();
+
+        match /questions/{questionId} {
+          allow read: if isAuthenticated() &&
+                         (isAdminGroup() ||
+                          (exists(/databases/$(database)/documents/cuetSubjects/$(subjectId)/tests/$(testId)) &&
+                           (!('isPublished' in get(/databases/$(database)/documents/cuetSubjects/$(subjectId)/tests/$(testId)).data) ||
+                            get(/databases/$(database)/documents/cuetSubjects/$(subjectId)/tests/$(testId)).data.isPublished == true)));
+          allow create, update, delete: if isAdminGroup();
+        }
       }
     }
 

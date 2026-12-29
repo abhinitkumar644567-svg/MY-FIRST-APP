@@ -79,6 +79,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   ];
 
   PushNotificationService? _pushService;
+  AdminRoleProvider? _adminProvider;
 
   @override
   void initState() {
@@ -89,16 +90,44 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         : firestore.streamDirectMessages(widget.chatId);
     _scrollController.addListener(_handleScroll);
     if (widget.isGroup) {
-      // Fail-closed until verified against admins/{email} or role fallback.
-      _canPostInCommunity = false;
-      _checkingAdmin = true;
-      unawaited(_resolveCommunityPostingAccess());
+      if (widget.adminAccessService != null) {
+        // Explicit override path (used in isolated widget tests).
+        _canPostInCommunity = false;
+        _checkingAdmin = true;
+        unawaited(_resolveCommunityPostingAccess());
+      } else {
+        // Real-time stream provider bound to authStateChanges + admins snapshots.
+        try {
+          _adminProvider = context.read<AdminRoleProvider>();
+          _syncFromAdminProvider();
+          _adminProvider!.addListener(_syncFromAdminProvider);
+        } on ProviderNotFoundException {
+          _canPostInCommunity = false;
+          _checkingAdmin = true;
+          unawaited(_resolveCommunityPostingAccess());
+        }
+      }
     }
     try {
       _pushService = context.read<PushNotificationService>();
       _pushService?.setActiveChat(widget.chatId);
     } on ProviderNotFoundException {
       // Safe no-op in isolated widget tests without PushNotificationService.
+    }
+  }
+
+  void _syncFromAdminProvider() {
+    final p = _adminProvider;
+    if (p == null || !mounted) return;
+    final nextCanPost = p.canPostInCommunity;
+    final nextChecking = p.isChecking && !nextCanPost;
+    if (nextCanPost != _canPostInCommunity || nextChecking != _checkingAdmin) {
+      setState(() {
+        _canPostInCommunity = nextCanPost;
+        _checkingAdmin = nextChecking;
+      });
+    } else if (_checkingAdmin != nextChecking) {
+      setState(() => _checkingAdmin = nextChecking);
     }
   }
 
@@ -124,6 +153,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   void dispose() {
+    _adminProvider?.removeListener(_syncFromAdminProvider);
     if (_pushService?.activeChatId == widget.chatId) {
       _pushService?.setActiveChat(null);
     }

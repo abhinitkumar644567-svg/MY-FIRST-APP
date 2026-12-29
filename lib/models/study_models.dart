@@ -177,8 +177,7 @@ class TestAttemptResult {
   }
 }
 
-/// Public test metadata read from `subjects/{subjectId}/tests/{testId}`
-/// (or legacy `tests/{testId}`). Never contains answer keys.
+/// Public test metadata read from `tests/{testId}` or `subjects/{subjectId}/tests/{testId}`.
 class OnlineTest {
   const OnlineTest({
     required this.id,
@@ -191,6 +190,12 @@ class OnlineTest {
     required this.difficulty,
     this.questionCount = 0,
     this.isActive = true,
+    this.isPublished = true,
+    this.visibility = 'public',
+    this.order = 0,
+    this.examType,
+    this.chapter,
+    this.rawQuestions = const [],
   });
 
   final String id;
@@ -203,27 +208,60 @@ class OnlineTest {
   final String difficulty;
   final int questionCount;
   final bool isActive;
+  final bool isPublished;
+  final String visibility;
+  final int order;
+  final String? examType;
+  final String? chapter;
+  final List<Map<String, dynamic>> rawQuestions;
 
   bool get isUpcoming => scheduledAt.isAfter(DateTime.now());
+  bool get hasInlineQuestions => rawQuestions.isNotEmpty;
 
   factory OnlineTest.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc, {
     String? fallbackSubjectId,
   }) {
     final data = doc.data() ?? const <String, dynamic>{};
-    final rawQuestions = data['questions'];
-    final inferredCount = rawQuestions is List ? rawQuestions.length : 0;
+    final rawQ = data['questions'];
+    final safeQuestions = rawQ is List
+        ? rawQ
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+        : const <Map<String, dynamic>>[];
+    final rawDuration = data['durationMinutes'] is num
+        ? (data['durationMinutes'] as num).toInt()
+        : (data['durationSeconds'] is num
+            ? ((data['durationSeconds'] as num).toInt() ~/ 60)
+            : 60);
     return OnlineTest(
       id: doc.id,
-      title: (data['title'] as String?) ?? 'Untitled Test',
-      subjectId: (data['subjectId'] as String?) ?? fallbackSubjectId ?? 'physics',
+      title: (data['title'] as String?)?.trim().isNotEmpty == true
+          ? (data['title'] as String).trim()
+          : 'Untitled Test',
+      subjectId: (data['subjectId'] as String?) ??
+          (data['subject'] as String?) ??
+          fallbackSubjectId ??
+          'physics',
       description: (data['description'] as String?) ?? '',
-      durationMinutes: (data['durationMinutes'] as num?)?.toInt() ?? 45,
+      durationMinutes: rawDuration > 0 ? rawDuration : 60,
       totalMarks: (data['totalMarks'] as num?)?.toInt() ?? 100,
-      scheduledAt: _dateFromFirestore(data['scheduledAt']),
+      scheduledAt: _dateFromFirestore(
+        data['scheduledAt'] ?? data['createdAt'] ?? data['updatedAt'],
+      ),
       difficulty: (data['difficulty'] as String?) ?? 'Standard',
-      questionCount: (data['questionCount'] as num?)?.toInt() ?? inferredCount,
+      questionCount:
+          (data['questionCount'] as num?)?.toInt() ?? safeQuestions.length,
       isActive: (data['isActive'] as bool?) ?? true,
+      isPublished: (data['isPublished'] as bool?) ?? true,
+      visibility: (data['visibility'] as String?) ?? 'public',
+      order: (data['order'] as num?)?.toInt() ??
+          (data['slotNumber'] as num?)?.toInt() ??
+          0,
+      examType: data['examType'] as String?,
+      chapter: data['chapter'] as String?,
+      rawQuestions: safeQuestions,
     );
   }
 }

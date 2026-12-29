@@ -557,10 +557,12 @@ class CuetTestSlot {
     required this.subjectId,
     required this.slotNumber,
     required this.label,
+    this.testId,
     this.mockTest,
     this.jsonUrl,
     this.remoteTitle,
     this.remoteQuestionCount = 0,
+    this.hasSubcollectionQuestions = false,
     this.bestScore,
     this.bestTotal,
     this.completed = false,
@@ -569,17 +571,20 @@ class CuetTestSlot {
   final String subjectId;
   final int slotNumber;
   final String label;
+  final String? testId;
   final MockTestDefinition? mockTest;
   final String? jsonUrl;
   final String? remoteTitle;
   final int remoteQuestionCount;
+  final bool hasSubcollectionQuestions;
   final int? bestScore;
   final int? bestTotal;
   final bool completed;
 
   bool get hasTest =>
       (mockTest != null && mockTest!.questions.isNotEmpty) ||
-      (jsonUrl != null && jsonUrl!.trim().isNotEmpty);
+      (jsonUrl != null && jsonUrl!.trim().isNotEmpty) ||
+      hasSubcollectionQuestions;
 
   String get displayTitle =>
       mockTest?.title ?? (remoteTitle?.isNotEmpty == true ? remoteTitle! : label);

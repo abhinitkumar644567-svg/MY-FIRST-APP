@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -12,6 +14,9 @@ class AdminAccessStatus {
     required this.emailVerified,
     required this.isAllowlisted,
     required this.hasAdminRole,
+    this.canPostFlag = true,
+    this.canUploadFlag = true,
+    this.matchedDocPath,
     this.errorCode,
     this.diagnosticMessage,
   });
@@ -21,32 +26,348 @@ class AdminAccessStatus {
     emailVerified: false,
     isAllowlisted: false,
     hasAdminRole: false,
+    canPostFlag: false,
+    canUploadFlag: false,
   );
 
   final String normalizedEmail;
   final bool emailVerified;
   final bool isAllowlisted;
   final bool hasAdminRole;
+  final bool canPostFlag;
+  final bool canUploadFlag;
+  final String? matchedDocPath;
   final String? errorCode;
   final String? diagnosticMessage;
 
   bool get isAdmin => emailVerified && (isAllowlisted || hasAdminRole);
   bool get hasError => errorCode != null;
 
-  /// Only verified allowlisted/admin Gmail accounts may post in AARTAV Community.
-  bool get canPostInCommunity => isAdmin;
+  /// Only authorized admin Gmail accounts may post in AARTAV Community.
+  bool get canPostInCommunity => isAdmin && canPostFlag;
 
-  /// Only verified allowlisted/admin Gmail accounts may upload, edit, or delete
+  /// Only authorized admin Gmail accounts may upload, edit, or delete
   /// Tests and CUET JSON mock tests.
-  bool get canUploadTests => isAdmin;
+  bool get canUploadTests => isAdmin && canUploadFlag;
+}
+
+/// Real-time reactive admin permission provider bound to:
+/// - `FirebaseAuth.instance.authStateChanges()`
+/// - Live `admins/{normalizedEmail}` document `snapshots()`
+/// - Fallback live query `admins` where `email == normalizedEmail` and `active == true`
+/// - Live `users/{uid}` document `snapshots()` (`role == 'admin'`)
+/// - Auth custom claim `admin == true`
+///
+/// Automatically clears stale role state and re-subscribes on every
+/// sign-in, sign-out, or account switch — zero force-restart required.
+class AdminRoleProvider extends ChangeNotifier {
+  AdminRoleProvider({
+    FirebaseAuth? auth,
+    FirebaseFirestore? firestore,
+    bool autoBind = true,
+  })  : _authOverride = auth,
+        _firestoreOverride = firestore {
+    if (autoBind && !AppConstants.deferAuth) {
+      bind();
+    }
+  }
+
+  final FirebaseAuth? _authOverride;
+  final FirebaseFirestore? _firestoreOverride;
+
+  StreamSubscription<User?>? _authSub;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _adminDocSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _adminQuerySub;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _userDocSub;
+
+  String? _activeUid;
+  String _normalizedEmail = '';
+  bool _emailVerified = false;
+  bool _hasCustomClaimAdmin = false;
+  bool _adminDocMatched = false;
+  bool _adminDocCanPost = true;
+  bool _adminDocCanUpload = true;
+  String? _adminDocPath;
+  bool _adminQueryMatched = false;
+  bool _adminQueryCanPost = true;
+  bool _adminQueryCanUpload = true;
+  String? _adminQueryDocPath;
+  bool _userRoleAdmin = false;
+  bool _isChecking = false;
+  bool _bound = false;
+  bool _disposed = false;
+
+  bool get isChecking => _isChecking;
+  String get activeUid => _activeUid ?? '';
+  String get normalizedEmail => _normalizedEmail;
+  String? get matchedDocPath => _adminDocPath ?? _adminQueryDocPath;
+
+  bool get isAdmin =>
+      _activeUid != null &&
+      (_hasCustomClaimAdmin ||
+          _adminDocMatched ||
+          _adminQueryMatched ||
+          _userRoleAdmin);
+
+  bool get canPostInCommunity {
+    if (!isAdmin) return false;
+    if (_adminDocMatched) return _adminDocCanPost;
+    if (_adminQueryMatched) return _adminQueryCanPost;
+    return true;
+  }
+
+  bool get canUploadTests {
+    if (!isAdmin) return false;
+    if (_adminDocMatched) return _adminDocCanUpload;
+    if (_adminQueryMatched) return _adminQueryCanUpload;
+    return true;
+  }
+
+  FirebaseAuth? get _auth {
+    if (AppConstants.deferAuth) return null;
+    try {
+      return _authOverride ?? FirebaseAuth.instance;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  FirebaseFirestore? get _firestore {
+    if (AppConstants.deferAuth) return null;
+    try {
+      return _firestoreOverride ?? FirebaseFirestore.instance;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Starts listening to `authStateChanges()` and syncs `admins` in real time.
+  void bind() {
+    if (_bound || _disposed) return;
+    final auth = _auth;
+    if (auth == null) return;
+    _bound = true;
+
+    _handleAuthUser(auth.currentUser);
+    _authSub = auth.authStateChanges().listen(_handleAuthUser);
+  }
+
+  /// Forces an immediate reset & re-subscription (e.g., after token refresh).
+  void refresh() {
+    if (_disposed) return;
+    final user = _auth?.currentUser;
+    _activeUid = null;
+    _handleAuthUser(user);
+  }
+
+  /// Clears all cached admin flags and cancels live Firestore listeners.
+  void reset() {
+    _cancelFirestoreSubs();
+    AdminAccessService.instance.clearCache();
+    _activeUid = null;
+    _normalizedEmail = '';
+    _emailVerified = false;
+    _hasCustomClaimAdmin = false;
+    _adminDocMatched = false;
+    _adminDocCanPost = false;
+    _adminDocCanUpload = false;
+    _adminDocPath = null;
+    _adminQueryMatched = false;
+    _adminQueryCanPost = false;
+    _adminQueryCanUpload = false;
+    _adminQueryDocPath = null;
+    _userRoleAdmin = false;
+    _isChecking = false;
+    _emitDebugLog('reset');
+    _safeNotify();
+  }
+
+  void _handleAuthUser(User? user) {
+    if (_disposed) return;
+    if (user == null) {
+      reset();
+      return;
+    }
+
+    final normalized = AdminAccessService.normalizeEmail(user.email);
+    if (_activeUid == user.uid &&
+        _normalizedEmail == normalized &&
+        _adminDocSub != null) {
+      return;
+    }
+
+    _cancelFirestoreSubs();
+    AdminAccessService.instance.clearCache();
+    _activeUid = user.uid;
+    _normalizedEmail = normalized;
+    _emailVerified = user.emailVerified;
+    _hasCustomClaimAdmin = false;
+    _adminDocMatched = false;
+    _adminDocCanPost = true;
+    _adminDocCanUpload = true;
+    _adminDocPath = null;
+    _adminQueryMatched = false;
+    _adminQueryCanPost = true;
+    _adminQueryCanUpload = true;
+    _adminQueryDocPath = null;
+    _userRoleAdmin = false;
+    _isChecking = true;
+    _safeNotify();
+
+    // 1. Check custom claim `admin == true` without blocking UI.
+    unawaited(_checkCustomClaim(user));
+
+    final db = _firestore;
+    if (db == null || normalized.isEmpty) {
+      _isChecking = false;
+      _emitDebugLog('no_db_or_email');
+      _safeNotify();
+      return;
+    }
+
+    // 2. Real-time direct doc listener: `admins/{normalizedEmail}`
+    _adminDocSub = db
+        .collection(AdminAccessService.adminsCollection)
+        .doc(normalized)
+        .snapshots(includeMetadataChanges: true)
+        .listen(
+      (snap) {
+        if (_disposed || _activeUid != user.uid) return;
+        if (snap.exists) {
+          final data = snap.data() ?? const <String, dynamic>{};
+          final isActive = data['active'] != false;
+          _adminDocMatched = isActive;
+          _adminDocCanPost = isActive && data['canPostInCommunity'] != false;
+          _adminDocCanUpload = isActive && data['canUploadTests'] != false;
+          _adminDocPath = isActive ? snap.reference.path : null;
+        } else {
+          _adminDocMatched = false;
+          _adminDocCanPost = false;
+          _adminDocCanUpload = false;
+          _adminDocPath = null;
+        }
+        _isChecking = false;
+        _emitDebugLog('admins_doc_snapshot(fromCache=${snap.metadata.isFromCache})');
+        _safeNotify();
+      },
+      onError: (Object e) {
+        if (_disposed || _activeUid != user.uid) return;
+        _adminDocMatched = false;
+        _adminDocPath = null;
+        _isChecking = false;
+        _emitDebugLog('admins_doc_error($e)');
+        _safeNotify();
+      },
+    );
+
+    // 3. Fallback real-time query: `admins` where `email == normalized && active == true`
+    _adminQuerySub = db
+        .collection(AdminAccessService.adminsCollection)
+        .where('email', isEqualTo: normalized)
+        .where('active', isEqualTo: true)
+        .snapshots(includeMetadataChanges: true)
+        .listen(
+      (snap) {
+        if (_disposed || _activeUid != user.uid) return;
+        if (snap.docs.isNotEmpty) {
+          final doc = snap.docs.first;
+          final data = doc.data();
+          _adminQueryMatched = true;
+          _adminQueryCanPost = data['canPostInCommunity'] != false;
+          _adminQueryCanUpload = data['canUploadTests'] != false;
+          _adminQueryDocPath = doc.reference.path;
+        } else {
+          _adminQueryMatched = false;
+          _adminQueryCanPost = false;
+          _adminQueryCanUpload = false;
+          _adminQueryDocPath = null;
+        }
+        _isChecking = false;
+        _emitDebugLog('admins_query_snapshot(count=${snap.docs.length})');
+        _safeNotify();
+      },
+      onError: (Object e) {
+        if (_disposed || _activeUid != user.uid) return;
+        _adminQueryMatched = false;
+        _adminQueryDocPath = null;
+        _emitDebugLog('admins_query_error($e)');
+        _safeNotify();
+      },
+    );
+
+    // 4. Fallback real-time listener on `users/{uid}` (`role == 'admin'`)
+    _userDocSub = db
+        .collection(AppConstants.usersCollection)
+        .doc(user.uid)
+        .snapshots()
+        .listen(
+      (snap) {
+        if (_disposed || _activeUid != user.uid) return;
+        final role =
+            (snap.data()?['role'] as String?)?.trim().toLowerCase() ?? '';
+        final nextRoleAdmin = role == 'admin';
+        if (nextRoleAdmin != _userRoleAdmin) {
+          _userRoleAdmin = nextRoleAdmin;
+          _emitDebugLog('user_doc_role($role)');
+          _safeNotify();
+        }
+      },
+      onError: (_) {},
+    );
+  }
+
+  Future<void> _checkCustomClaim(User user) async {
+    try {
+      final token = await user
+          .getIdTokenResult(false)
+          .timeout(const Duration(seconds: 4));
+      if (_disposed || _activeUid != user.uid) return;
+      final claimedAdmin = token.claims?['admin'] == true;
+      if (claimedAdmin != _hasCustomClaimAdmin) {
+        _hasCustomClaimAdmin = claimedAdmin;
+        _emitDebugLog('custom_claim($claimedAdmin)');
+        _safeNotify();
+      }
+    } catch (_) {}
+  }
+
+  void _emitDebugLog(String source) {
+    if (kDebugMode) {
+      debugPrint(
+        '[ADMIN_SYNC][$source] uid=${_activeUid ?? "none"} '
+        'email=$_normalizedEmail verified=$_emailVerified '
+        'matchedDoc=${matchedDocPath ?? "none"} isAdmin=$isAdmin '
+        'canPost=$canPostInCommunity canUpload=$canUploadTests',
+      );
+    }
+  }
+
+  void _cancelFirestoreSubs() {
+    _adminDocSub?.cancel();
+    _adminDocSub = null;
+    _adminQuerySub?.cancel();
+    _adminQuerySub = null;
+    _userDocSub?.cancel();
+    _userDocSub = null;
+  }
+
+  void _safeNotify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _authSub?.cancel();
+    _cancelFirestoreSubs();
+    super.dispose();
+  }
 }
 
 /// Admin Gmail allowlist guard backed by Firestore `admins/{normalizedEmail}`
 /// with a smart cache (positive 5m, negative 15s, never caches errors),
 /// stale `emailVerified` reload recovery, and fallback check on
 /// `users/{uid}.role == 'admin'`.
-///
-/// Always requires a normalized non-empty email AND `emailVerified == true`.
 class AdminAccessService {
   AdminAccessService({
     FirebaseAuth? auth,
@@ -125,8 +446,6 @@ class AdminAccessService {
       currentUser = _auth?.currentUser;
     }
 
-    // If FirebaseAuth reports unverified locally, reload once on refresh or
-    // initial check so newly verified admin Gmails are not falsely locked out.
     if (emailVerifiedOverride == null &&
         _emailVerifiedProvider == null &&
         currentUser != null &&
@@ -155,7 +474,6 @@ class AdminAccessService {
         isAllowlisted: false,
         hasAdminRole: false,
         errorCode: 'missing-email',
-        diagnosticMessage: null,
       );
     }
 
@@ -166,7 +484,6 @@ class AdminAccessService {
         isAllowlisted: false,
         hasAdminRole: false,
         errorCode: 'email-unverified',
-        diagnosticMessage: null,
       );
     }
 
@@ -181,8 +498,10 @@ class AdminAccessService {
 
     var isAllowlisted = false;
     var hasAdminRole = false;
+    var canPostFlag = true;
+    var canUploadFlag = true;
+    String? matchedDocPath;
     String? errorCode;
-    String? diagnosticMessage;
 
     // 0. Instant check: Firebase Auth custom claim `admin == true`.
     if (currentUser != null && _allowlistChecker == null) {
@@ -192,15 +511,19 @@ class AdminAccessService {
             .timeout(const Duration(seconds: 4));
         if (token.claims?['admin'] == true) {
           hasAdminRole = true;
+          matchedDocPath = 'custom_claim:admin';
         }
       } catch (_) {}
     }
 
-    // 1. Primary check: Firestore `admins/{normalizedEmail}` allowlist doc.
+    // 1. Primary check: Firestore `admins/{normalizedEmail}` + query fallback.
     if (!hasAdminRole) {
       try {
         if (_allowlistChecker != null) {
           isAllowlisted = await _allowlistChecker(normalizedEmail);
+          if (isAllowlisted) {
+            matchedDocPath = '$adminsCollection/$normalizedEmail';
+          }
         } else {
           final db = _firestore;
           if (db != null) {
@@ -211,8 +534,28 @@ class AdminAccessService {
                 .timeout(const Duration(seconds: 5));
             if (snap.exists) {
               final data = snap.data();
-              // Respect explicit active: false flag while keeping legacy empty docs valid.
               isAllowlisted = data == null || data['active'] != false;
+              if (isAllowlisted) {
+                matchedDocPath = snap.reference.path;
+                canPostFlag = data == null || data['canPostInCommunity'] != false;
+                canUploadFlag = data == null || data['canUploadTests'] != false;
+              }
+            }
+            if (!isAllowlisted) {
+              final qSnap = await db
+                  .collection(adminsCollection)
+                  .where('email', isEqualTo: normalizedEmail)
+                  .where('active', isEqualTo: true)
+                  .limit(1)
+                  .get()
+                  .timeout(const Duration(seconds: 5));
+              if (qSnap.docs.isNotEmpty) {
+                final data = qSnap.docs.first.data();
+                isAllowlisted = true;
+                matchedDocPath = qSnap.docs.first.reference.path;
+                canPostFlag = data['canPostInCommunity'] != false;
+                canUploadFlag = data['canUploadTests'] != false;
+              }
             }
           }
         }
@@ -226,11 +569,11 @@ class AdminAccessService {
     }
 
     // 2. Fallback check: `users/{uid}.role == 'admin'`.
-    if (!isAllowlisted) {
+    if (!isAllowlisted && !hasAdminRole) {
       if (profile != null && profile.role.trim().toLowerCase() == 'admin') {
         hasAdminRole = true;
+        matchedDocPath = 'users/$uid (role=admin)';
         errorCode = null;
-        diagnosticMessage = null;
       } else if (uid.isNotEmpty) {
         try {
           if (_roleAdminChecker != null) {
@@ -249,8 +592,8 @@ class AdminAccessService {
             }
           }
           if (hasAdminRole) {
+            matchedDocPath = 'users/$uid (role=admin)';
             errorCode = null;
-            diagnosticMessage = null;
           }
         } on FirebaseException catch (e) {
           errorCode ??= e.code;
@@ -267,11 +610,20 @@ class AdminAccessService {
       emailVerified: emailVerified,
       isAllowlisted: isAllowlisted,
       hasAdminRole: hasAdminRole,
+      canPostFlag: canPostFlag,
+      canUploadFlag: canUploadFlag,
+      matchedDocPath: matchedDocPath,
       errorCode: errorCode,
-      diagnosticMessage: diagnosticMessage,
     );
 
-    // NEVER cache transient/permission errors so a valid admin is never locked out.
+    if (kDebugMode) {
+      debugPrint(
+        '[ADMIN_SYNC][resolve] uid=$uid email=$normalizedEmail '
+        'verified=$emailVerified matchedDoc=${matchedDocPath ?? "none"} '
+        'isAdmin=${status.isAdmin}',
+      );
+    }
+
     if (!status.hasError) {
       _cache[cacheKey] =
           _CachedAdminResult(status: status, checkedAt: DateTime.now());
@@ -279,7 +631,6 @@ class AdminAccessService {
     return status;
   }
 
-  /// Convenience helper matching the required capability name.
   Future<bool> canPostInCommunity({
     UserProfile? profile,
     String? emailOverride,
@@ -297,7 +648,6 @@ class AdminAccessService {
     return status.canPostInCommunity;
   }
 
-  /// Convenience helper matching the required capability name.
   Future<bool> canUploadTests({
     UserProfile? profile,
     String? emailOverride,

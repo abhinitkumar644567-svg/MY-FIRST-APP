@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../core/constants/app_constants.dart';
 import '../core/constants/app_subjects.dart';
@@ -585,8 +586,8 @@ class FirestoreService {
   // Online Tests & Student Attempts
   // ---------------------------------------------------------------------------
 
-  Stream<List<OnlineTest>> streamTests() async* {
-    // Combine sanitized metadata from subjects/{subjectId}/tests and legacy tests/.
+  Stream<List<OnlineTest>> streamTests({bool includeDrafts = false}) async* {
+    // Combine sanitized metadata from subjects/{subjectId}/tests and global tests/.
     final merged = <String, OnlineTest>{};
 
     Future<void> refreshFromSubjects() async {
@@ -610,7 +611,7 @@ class FirestoreService {
       final results = await Future.wait(futures);
       for (final group in results) {
         for (final t in group) {
-          if (t.isActive) {
+          if (t.isActive && (includeDrafts || t.isPublished)) {
             merged['${t.subjectId}/${t.id}'] = t;
           } else {
             merged.remove('${t.subjectId}/${t.id}');
@@ -620,19 +621,30 @@ class FirestoreService {
     }
 
     await refreshFromSubjects();
-    yield* _db
-        .collection(AppConstants.testsCollection)
-        .snapshots()
-        .map((snap) {
+    final baseQuery = _db.collection(AppConstants.testsCollection);
+    final query = includeDrafts
+        ? baseQuery
+        : baseQuery.where('isPublished', isEqualTo: true);
+    yield* query.snapshots(includeMetadataChanges: true).map((snap) {
       final combined = Map<String, OnlineTest>.from(merged);
       for (final doc in snap.docs) {
         final test = OnlineTest.fromFirestore(doc);
-        if (test.isActive) {
-          combined.putIfAbsent('${test.subjectId}/${test.id}', () => test);
+        if (test.isActive && (includeDrafts || test.isPublished)) {
+          combined['${test.subjectId}/${test.id}'] = test;
         }
       }
       final items = combined.values.toList()
-        ..sort((a, b) => a.scheduledAt.compareTo(b.scheduledAt));
+        ..sort((a, b) {
+          final byOrder = a.order.compareTo(b.order);
+          if (byOrder != 0 && a.order > 0 && b.order > 0) return byOrder;
+          return b.scheduledAt.compareTo(a.scheduledAt);
+        });
+      if (kDebugMode) {
+        debugPrint(
+          '[TESTS_SYNC] activeTests=${items.length} '
+          'fromCache=${snap.metadata.isFromCache} includeDrafts=$includeDrafts',
+        );
+      }
       return items;
     });
   }

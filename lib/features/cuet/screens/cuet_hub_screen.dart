@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/app_notifier.dart';
@@ -56,6 +57,9 @@ class CuetHubScreen extends StatefulWidget {
 class _CuetHubScreenState extends State<CuetHubScreen> {
   late final CuetMockTestRepository _repo;
   late final AdminAccessService _adminAccess;
+  AdminRoleProvider? _adminProvider;
+  StreamSubscription<List<CuetSubjectConfig>>? _subjectsSub;
+  final Map<String, StreamSubscription<List<CuetTestSlot>>> _slotSubs = {};
   List<CuetSubjectConfig> _subjects = CuetSubjectConfig.defaults;
   final Map<String, int> _filledCounts = {};
   DailyActivityLog? _todayLog;
@@ -67,19 +71,106 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
     super.initState();
     _repo = widget.repository ?? CuetMockTestRepository();
     _adminAccess = widget.adminAccessService ?? AdminAccessService.instance;
-    _loadData();
+    if (widget.adminAccessService == null) {
+      try {
+        _adminProvider = context.read<AdminRoleProvider>();
+        _canUploadTests = _adminProvider!.canUploadTests;
+        _adminProvider!.addListener(_syncFromAdminProvider);
+      } on ProviderNotFoundException {
+        _adminProvider = null;
+      }
+    }
+    _subscribeSubjects();
+    unawaited(_loadData());
+  }
+
+  void _syncFromAdminProvider() {
+    final p = _adminProvider;
+    if (p == null || !mounted) return;
+    final next = p.canUploadTests;
+    if (next != _canUploadTests) {
+      setState(() => _canUploadTests = next);
+      _resubscribeSlotCounts(_subjects);
+    }
+  }
+
+  void _subscribeSubjects() {
+    _subjectsSub?.cancel();
+    _subjectsSub = _repo.streamSubjects(widget.uid).listen(
+      (subjects) {
+        if (!mounted) return;
+        setState(() {
+          _subjects = subjects;
+          _loading = false;
+        });
+        _resubscribeSlotCounts(subjects);
+      },
+      onError: (_) {
+        if (mounted) setState(() => _loading = false);
+      },
+    );
+  }
+
+  void _resubscribeSlotCounts(List<CuetSubjectConfig> subjects) {
+    final validIds = subjects.map((s) => s.id).toSet();
+    final stale = _slotSubs.keys.where((id) => !validIds.contains(id)).toList();
+    for (final id in stale) {
+      _slotSubs.remove(id)?.cancel();
+      _filledCounts.remove(id);
+    }
+    for (final sub in subjects) {
+      _slotSubs.remove(sub.id)?.cancel();
+      _slotSubs[sub.id] = _repo
+          .streamSlots(
+            uid: widget.uid,
+            subject: sub,
+            includeDrafts: _canUploadTests,
+          )
+          .listen(
+            (slots) {
+              if (!mounted) return;
+              final count = slots.where((s) => s.hasTest).length;
+              if (_filledCounts[sub.id] != count) {
+                setState(() => _filledCounts[sub.id] = count);
+              }
+            },
+            onError: (_) {},
+          );
+    }
+  }
+
+  @override
+  void dispose() {
+    _adminProvider?.removeListener(_syncFromAdminProvider);
+    _subjectsSub?.cancel();
+    for (final sub in _slotSubs.values) {
+      sub.cancel();
+    }
+    _slotSubs.clear();
+    super.dispose();
   }
 
   Future<void> _loadData({bool forceRefresh = false}) async {
+    if (_adminProvider != null && forceRefresh) {
+      _adminProvider!.refresh();
+    } else if (_adminProvider == null) {
+      final canUpload = await _adminAccess.canUploadTests(
+        uidOverride: widget.uid,
+        forceRefresh: forceRefresh,
+      );
+      if (mounted && canUpload != _canUploadTests) {
+        setState(() => _canUploadTests = canUpload);
+      }
+    }
     final subjects = await _repo.loadSubjects(widget.uid);
-    final canUpload = await _adminAccess.canUploadTests(
-      uidOverride: widget.uid,
-      forceRefresh: forceRefresh,
-    );
     final counts = <String, int>{};
     await Future.wait(
       subjects.map((sub) async {
-        final slots = await _repo.loadSlots(uid: widget.uid, subject: sub);
+        final slots = await _repo.loadSlots(
+          uid: widget.uid,
+          subject: sub,
+          includeDrafts: _canUploadTests,
+        );
         counts[sub.id] = slots.where((s) => s.hasTest).length;
       }),
     );
@@ -87,13 +178,15 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
     if (!mounted) return;
     setState(() {
       _subjects = subjects;
-      _canUploadTests = canUpload;
       _filledCounts
         ..clear()
         ..addAll(counts);
       _todayLog = today;
       _loading = false;
     });
+    if (forceRefresh) {
+      _resubscribeSlotCounts(subjects);
+    }
   }
 
   Future<void> _editSubject(CuetSubjectConfig subject) async {
@@ -463,6 +556,8 @@ class CuetSubjectSlotsScreen extends StatefulWidget {
 class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
   late final CuetMockTestRepository _repo;
   late final AdminAccessService _adminAccess;
+  AdminRoleProvider? _adminProvider;
+  StreamSubscription<List<CuetTestSlot>>? _slotsSub;
   List<CuetTestSlot> _slots = const [];
   bool _loading = true;
   late bool _canUploadTests;
@@ -473,19 +568,83 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
     _repo = widget.repository ?? CuetMockTestRepository();
     _adminAccess = widget.adminAccessService ?? AdminAccessService.instance;
     _canUploadTests = widget.initialCanUploadTests;
-    _loadSlots();
+    if (widget.adminAccessService == null) {
+      try {
+        _adminProvider = context.read<AdminRoleProvider>();
+        _canUploadTests = _adminProvider!.canUploadTests;
+        _adminProvider!.addListener(_syncFromAdminProvider);
+      } on ProviderNotFoundException {
+        _adminProvider = null;
+      }
+    }
+    _subscribeSlots();
+    if (_adminProvider == null) {
+      unawaited(_refreshAdminAccess());
+    }
+  }
+
+  void _syncFromAdminProvider() {
+    final p = _adminProvider;
+    if (p == null || !mounted) return;
+    final next = p.canUploadTests;
+    if (next != _canUploadTests) {
+      setState(() => _canUploadTests = next);
+      _subscribeSlots();
+    }
+  }
+
+  Future<void> _refreshAdminAccess() async {
+    final canUpload = await _adminAccess.canUploadTests(uidOverride: widget.uid);
+    if (!mounted) return;
+    if (canUpload != _canUploadTests) {
+      setState(() => _canUploadTests = canUpload);
+      _subscribeSlots();
+    }
+  }
+
+  void _subscribeSlots() {
+    _slotsSub?.cancel();
+    _slotsSub = _repo
+        .streamSlots(
+          uid: widget.uid,
+          subject: widget.subject,
+          includeDrafts: _canUploadTests,
+        )
+        .listen(
+      (slots) {
+        if (!mounted) return;
+        setState(() {
+          _slots = slots;
+          _loading = false;
+        });
+      },
+      onError: (_) {
+        if (mounted) setState(() => _loading = false);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _adminProvider?.removeListener(_syncFromAdminProvider);
+    _slotsSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadSlots() async {
     final slots = await _repo.loadSlots(
       uid: widget.uid,
       subject: widget.subject,
+      includeDrafts: _canUploadTests,
     );
-    final canUpload = await _adminAccess.canUploadTests(uidOverride: widget.uid);
+    if (_adminProvider == null) {
+      final canUpload =
+          await _adminAccess.canUploadTests(uidOverride: widget.uid);
+      if (mounted) _canUploadTests = canUpload;
+    }
     if (!mounted) return;
     setState(() {
       _slots = slots;
-      _canUploadTests = canUpload;
       _loading = false;
     });
   }
@@ -695,6 +854,31 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
         );
         return;
       }
+    } else if (test == null &&
+        slot.hasSubcollectionQuestions &&
+        slot.testId != null &&
+        slot.testId!.isNotEmpty) {
+      try {
+        test = await _repo.loadSubcollectionTest(
+          subjectId: widget.subject.id,
+          testId: slot.testId!,
+          slotNumber: slot.slotNumber,
+          title: slot.displayTitle,
+        );
+      } catch (e) {
+        if (!mounted) return;
+        AppNotifier.showOnce(
+          context,
+          key: 'cuet_subcol_load_err_${slot.slotNumber}',
+          isError: true,
+          message: AppNotifier.sanitizeErrorMessage(
+            e,
+            fallback: 'Could not load this mock test right now.',
+          ),
+          duration: AppNotifier.actionDuration,
+        );
+        return;
+      }
     }
 
     if (test == null || test.questions.isEmpty) {
@@ -753,11 +937,28 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
     if (confirmed != true || !mounted) return;
 
     final messenger = ScaffoldMessenger.of(context);
-    final removed = await _repo.removeTestFromSlot(
-      uid: widget.uid,
-      subjectId: widget.subject.id,
-      slotNumber: slot.slotNumber,
-    );
+    MockTestDefinition? removed;
+    try {
+      removed = await _repo.removeTestFromSlot(
+        uid: widget.uid,
+        subjectId: widget.subject.id,
+        slotNumber: slot.slotNumber,
+        testId: slot.testId ?? slot.mockTest?.id,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      AppNotifier.showOnce(
+        context,
+        key: 'cuet_slot_delete_err_${slot.slotNumber}',
+        isError: true,
+        message: AppNotifier.sanitizeErrorMessage(
+          e,
+          fallback: 'Could not remove this test right now.',
+        ),
+        duration: AppNotifier.actionDuration,
+      );
+      return;
+    }
     await _loadSlots();
     if (!mounted) return;
     AppNotifier.showMessengerOnce(
@@ -773,10 +974,10 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
               onPressed: () {
                 unawaited(
                   _repo
-                      .saveTestToSlot(uid: widget.uid, test: removed)
+                      .saveTestToSlot(uid: widget.uid, test: removed!)
                       .then((_) {
                     if (mounted) _loadSlots();
-                  }),
+                  }).catchError((Object _) {}),
                 );
               },
             ),

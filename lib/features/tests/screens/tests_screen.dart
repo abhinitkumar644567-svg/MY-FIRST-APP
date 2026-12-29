@@ -12,6 +12,8 @@ import '../../../core/widgets/shimmer_skeleton.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/firestore_service.dart';
+import '../../cuet/screens/mock_test_runner_screen.dart';
+import '../../../models/mock_test_models.dart';
 import 'test_detail_screen.dart';
 
 class TestsScreen extends StatefulWidget {
@@ -203,6 +205,36 @@ class _TestsList extends StatelessWidget {
 
             return PressScale(
               onTap: () {
+                if (test.hasInlineQuestions) {
+                  try {
+                    final parsed = MockTestParser.parseDecoded(
+                      {
+                        'id': test.id,
+                        'title': test.title,
+                        'subjectId': test.subjectId,
+                        'description': test.description,
+                        'durationMinutes': test.durationMinutes,
+                        'questions': test.rawQuestions,
+                      },
+                      fallbackSubjectId: test.subjectId,
+                      fallbackTitle: test.title,
+                      fallbackId: test.id,
+                      slotNumber: test.order > 0 ? test.order : null,
+                      source: 'firebase',
+                    );
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => MockTestRunnerScreen(
+                          uid: uid,
+                          test: parsed,
+                        ),
+                      ),
+                    );
+                    return;
+                  } catch (_) {
+                    // Fall back to TestDetailScreen if question payload is malformed.
+                  }
+                }
                 Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => TestDetailScreen(uid: uid, test: test),

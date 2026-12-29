@@ -482,7 +482,8 @@ class LocalPreviewFirestoreService implements FirestoreService {
   }
 
   @override
-  Stream<List<OnlineTest>> streamTests() => Stream.value(const <OnlineTest>[]);
+  Stream<List<OnlineTest>> streamTests({bool includeDrafts = false}) =>
+      Stream.value(const <OnlineTest>[]);
 
   @override
   Stream<List<TestAttempt>> streamTestAttempts(String uid) async* {
