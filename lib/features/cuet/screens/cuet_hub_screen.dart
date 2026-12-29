@@ -61,7 +61,6 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
   DailyActivityLog? _todayLog;
   bool _loading = true;
   bool _canUploadTests = false;
-  AdminAccessStatus? _adminStatus;
 
   @override
   void initState() {
@@ -73,7 +72,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
 
   Future<void> _loadData({bool forceRefresh = false}) async {
     final subjects = await _repo.loadSubjects(widget.uid);
-    final status = await _adminAccess.resolveAccess(
+    final canUpload = await _adminAccess.canUploadTests(
       uidOverride: widget.uid,
       forceRefresh: forceRefresh,
     );
@@ -88,8 +87,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
     if (!mounted) return;
     setState(() {
       _subjects = subjects;
-      _adminStatus = status;
-      _canUploadTests = status.canUploadTests;
+      _canUploadTests = canUpload;
       _filledCounts
         ..clear()
         ..addAll(counts);
@@ -266,40 +264,6 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
                           ),
                           padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
                           children: [
-                            if (!_canUploadTests &&
-                                (_adminStatus?.hasError ?? false)) ...[
-                              GlassSurface(
-                                key: const ValueKey('cuet_admin_error_banner'),
-                                borderRadius: 18,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      CupertinoIcons.exclamationmark_circle,
-                                      size: 18,
-                                      color: context.colors.primary,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        _adminStatus?.diagnosticMessage ??
-                                            'Could not verify admin access.',
-                                        style: context.textStyles.bodySmall,
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed: () =>
-                                          _loadData(forceRefresh: true),
-                                      child: const Text('Retry'),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                            ],
                             if (showToday) ...[
                               GlassSurface(
                                 borderRadius: 20,

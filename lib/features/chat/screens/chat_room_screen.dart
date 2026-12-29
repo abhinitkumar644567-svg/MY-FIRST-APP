@@ -72,7 +72,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   int _lastSeenCount = 0;
   bool _canPostInCommunity = true;
   bool _checkingAdmin = false;
-  AdminAccessStatus? _adminStatus;
 
   static const _quickEmojis = [
     '👍', '❤️', '😂', '🙏', '🔥', '👏', '✨', '📚',
@@ -103,19 +102,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
-  Future<void> _resolveCommunityPostingAccess({bool forceRefresh = false}) async {
-    if (mounted && forceRefresh) {
-      setState(() => _checkingAdmin = true);
-    }
+  Future<void> _resolveCommunityPostingAccess() async {
     final service = widget.adminAccessService ?? AdminAccessService.instance;
-    final status = await service.resolveAccess(
-      profile: widget.me,
-      forceRefresh: forceRefresh,
-    );
+    final allowed = await service.canPostInCommunity(profile: widget.me);
     if (!mounted) return;
     setState(() {
-      _adminStatus = status;
-      _canPostInCommunity = status.canPostInCommunity;
+      _canPostInCommunity = allowed;
       _checkingAdmin = false;
     });
   }
@@ -1002,7 +994,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 ),
               ),
               // Keyboard-safe WhatsApp-style composer (Admin-only in AARTAV Community)
-              if (widget.isGroup && !_canPostInCommunity)
+              if (widget.isGroup && _checkingAdmin)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 14),
+                  child: Center(
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                )
+              else if (widget.isGroup && !_canPostInCommunity)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
                   child: GlassSurface(
@@ -1012,55 +1015,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       horizontal: 14,
                       vertical: 12,
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Row(
                       children: [
-                        Row(
-                          children: [
-                            Icon(
-                              _checkingAdmin
-                                  ? CupertinoIcons.clock
-                                  : CupertinoIcons.lock_fill,
-                              size: 16,
-                              color: context.glass.textSecondary,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                _checkingAdmin
-                                    ? 'अनुमति की जाँच हो रही है...'
-                                    : AdminAccessService
-                                        .communityRestrictedMessageHi,
-                                style: context.textStyles.bodySmall?.copyWith(
-                                  color: context.colors.onSurface,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                            if (!_checkingAdmin &&
-                                (_adminStatus?.hasError ?? false))
-                              TextButton(
-                                onPressed: () => unawaited(
-                                  _resolveCommunityPostingAccess(
-                                    forceRefresh: true,
-                                  ),
-                                ),
-                                child: const Text('Retry'),
-                              ),
-                          ],
+                        Icon(
+                          CupertinoIcons.lock_fill,
+                          size: 16,
+                          color: context.glass.textSecondary,
                         ),
-                        if (!_checkingAdmin &&
-                            _adminStatus?.diagnosticMessage != null) ...[
-                          const SizedBox(height: 4),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 26),
-                            child: Text(
-                              _adminStatus!.diagnosticMessage!,
-                              style: context.textStyles.labelSmall,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            AdminAccessService.communityRestrictedMessageHi,
+                            style: context.textStyles.bodySmall?.copyWith(
+                              color: context.colors.onSurface,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
-                        ],
+                        ),
                       ],
                     ),
                   ),

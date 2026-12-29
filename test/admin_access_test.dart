@@ -212,7 +212,7 @@ void main() {
     expect(find.byIcon(CupertinoIcons.pencil), findsNWidgets(6));
   });
 
-  test('AdminAccessService never caches transient errors and reports clear diagnostics', () async {
+  test('AdminAccessService never caches transient errors', () async {
     var calls = 0;
     final service = AdminAccessService(
       emailProvider: () => 'admin@gmail.com',
@@ -230,7 +230,7 @@ void main() {
     final first = await service.resolveAccess(uidOverride: 'u_adm');
     expect(first.canPostInCommunity, isFalse);
     expect(first.hasError, isTrue);
-    expect(first.diagnosticMessage, isNotNull);
+    expect(first.errorCode, 'unavailable');
     expect(service.cacheSize, 0);
 
     // Second attempt immediately retries (never locked out by cached failure).
@@ -238,6 +238,51 @@ void main() {
     expect(second.canPostInCommunity, isTrue);
     expect(second.hasError, isFalse);
     expect(calls, 2);
+  });
+
+  testWidgets('Non-admin Community & CUET never render Verify or Retry buttons', (tester) async {
+    final failingService = AdminAccessService(
+      emailProvider: () => 'student@gmail.com',
+      emailVerifiedProvider: () => true,
+      allowlistChecker: (_) async => throw Exception('permission-denied'),
+      roleAdminChecker: (_) async => false,
+    );
+
+    await tester.pumpWidget(
+      _wrap(
+        ChatRoomScreen.group(
+          me: _studentProfile(),
+          adminAccessService: failingService,
+        ),
+      ),
+    );
+    // While checking (before settle), never show Verify/Retry or composer.
+    expect(find.text('Verify'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsWidgets);
+
+    await tester.pumpAndSettle();
+    expect(find.text('Verify'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(
+      find.text(AdminAccessService.communityRestrictedMessageHi),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(
+      _wrap(
+        CuetHubScreen(
+          uid: 'student_1',
+          adminAccessService: failingService,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Verify'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.byIcon(CupertinoIcons.pencil), findsNothing);
   });
 
   test('LocalPreviewFirestoreService paginates userDirectory with cursor and excludes self', () async {

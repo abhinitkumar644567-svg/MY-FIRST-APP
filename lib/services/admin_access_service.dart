@@ -155,8 +155,7 @@ class AdminAccessService {
         isAllowlisted: false,
         hasAdminRole: false,
         errorCode: 'missing-email',
-        diagnosticMessage:
-            'No Gmail address found on this session. Sign out and sign in again with your verified admin Gmail.',
+        diagnosticMessage: null,
       );
     }
 
@@ -167,8 +166,7 @@ class AdminAccessService {
         isAllowlisted: false,
         hasAdminRole: false,
         errorCode: 'email-unverified',
-        diagnosticMessage:
-            'Verify $normalizedEmail first, then tap Retry to unlock admin controls.',
+        diagnosticMessage: null,
       );
     }
 
@@ -207,14 +205,9 @@ class AdminAccessService {
       }
     } on FirebaseException catch (e) {
       errorCode = e.code;
-      diagnosticMessage = e.code == 'permission-denied'
-          ? 'Admin check blocked by Firestore rules for $normalizedEmail. Ensure rules are deployed and your Gmail is verified.'
-          : 'Could not verify admin access right now (${e.code}). Check connection and tap Retry.';
       isAllowlisted = false;
     } catch (_) {
       errorCode = 'unavailable';
-      diagnosticMessage =
-          'Could not reach Firestore to verify admin access. Check internet and tap Retry.';
       isAllowlisted = false;
     }
 
@@ -247,13 +240,9 @@ class AdminAccessService {
           }
         } on FirebaseException catch (e) {
           errorCode ??= e.code;
-          diagnosticMessage ??=
-              'Unable to confirm admin role (${e.code}). Tap Retry or request admin access.';
           hasAdminRole = false;
         } catch (_) {
           errorCode ??= 'unavailable';
-          diagnosticMessage ??=
-              'Could not verify admin role right now. Check connection and tap Retry.';
           hasAdminRole = false;
         }
       }
