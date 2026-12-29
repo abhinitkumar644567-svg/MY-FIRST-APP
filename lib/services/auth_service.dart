@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/constants/app_constants.dart';
 import '../models/user_profile.dart';
+import 'admin_access_service.dart';
 import 'firestore_service.dart';
 import 'local_prefs_service.dart';
 
@@ -200,17 +201,14 @@ class AuthService {
 
   /// Direct Google Authentication supporting both existing and brand-new users.
   /// Never blocks UI routing on Firestore reads/writes.
-  /// Passes optional [loginHint] (last-used Gmail) for fast single-tap selection.
+  /// Always uses `prompt: select_account` (without `login_hint`) so all
+  /// Google/Gmail accounts on the device appear in the picker after logout.
   Future<UserCredential?> signInWithGoogle({String? loginHint}) async {
     try {
-      final cleanHint = loginHint?.trim() ?? '';
       final provider = GoogleAuthProvider()
         ..addScope('email')
         ..addScope('profile')
-        ..setCustomParameters({
-          'prompt': 'select_account',
-          if (cleanHint.isNotEmpty) 'login_hint': cleanHint,
-        });
+        ..setCustomParameters(const {'prompt': 'select_account'});
 
       final UserCredential credential = kIsWeb
           ? await _auth.signInWithPopup(provider)
@@ -423,6 +421,7 @@ class AuthService {
   Future<void> signOut() async {
     final uid = _auth.currentUser?.uid;
     _clearTokenCache();
+    AdminAccessService.instance.clearCache();
     if (uid != null && _onBeforeSignOut != null) {
       try {
         await _onBeforeSignOut!(uid).timeout(const Duration(seconds: 3));

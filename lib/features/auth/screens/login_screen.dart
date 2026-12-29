@@ -68,7 +68,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _signInWithGoogle() async {
     FocusScope.of(context).unfocus();
     final auth = context.read<AuthController>();
-    await auth.signInWithGoogle(loginHint: _emailController.text.trim());
+    await auth.signInWithGoogle();
   }
 
   @override

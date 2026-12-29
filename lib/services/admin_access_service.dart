@@ -184,31 +184,45 @@ class AdminAccessService {
     String? errorCode;
     String? diagnosticMessage;
 
+    // 0. Instant check: Firebase Auth custom claim `admin == true`.
+    if (currentUser != null && _allowlistChecker == null) {
+      try {
+        final token = await currentUser
+            .getIdTokenResult(forceRefresh)
+            .timeout(const Duration(seconds: 4));
+        if (token.claims?['admin'] == true) {
+          hasAdminRole = true;
+        }
+      } catch (_) {}
+    }
+
     // 1. Primary check: Firestore `admins/{normalizedEmail}` allowlist doc.
-    try {
-      if (_allowlistChecker != null) {
-        isAllowlisted = await _allowlistChecker(normalizedEmail);
-      } else {
-        final db = _firestore;
-        if (db != null) {
-          final snap = await db
-              .collection(adminsCollection)
-              .doc(normalizedEmail)
-              .get()
-              .timeout(const Duration(seconds: 5));
-          if (snap.exists) {
-            final data = snap.data();
-            // Respect explicit active: false flag while keeping legacy empty docs valid.
-            isAllowlisted = data == null || data['active'] != false;
+    if (!hasAdminRole) {
+      try {
+        if (_allowlistChecker != null) {
+          isAllowlisted = await _allowlistChecker(normalizedEmail);
+        } else {
+          final db = _firestore;
+          if (db != null) {
+            final snap = await db
+                .collection(adminsCollection)
+                .doc(normalizedEmail)
+                .get()
+                .timeout(const Duration(seconds: 5));
+            if (snap.exists) {
+              final data = snap.data();
+              // Respect explicit active: false flag while keeping legacy empty docs valid.
+              isAllowlisted = data == null || data['active'] != false;
+            }
           }
         }
+      } on FirebaseException catch (e) {
+        errorCode = e.code;
+        isAllowlisted = false;
+      } catch (_) {
+        errorCode = 'unavailable';
+        isAllowlisted = false;
       }
-    } on FirebaseException catch (e) {
-      errorCode = e.code;
-      isAllowlisted = false;
-    } catch (_) {
-      errorCode = 'unavailable';
-      isAllowlisted = false;
     }
 
     // 2. Fallback check: `users/{uid}.role == 'admin'`.
