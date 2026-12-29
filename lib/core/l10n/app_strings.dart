@@ -158,6 +158,7 @@ abstract final class AppStrings {
     'study.notes': 'Notes',
     'study.interactiveLabs': 'Interactive Labs',
     'study.interactiveLabsSub': 'Simulations & step-by-step derivations',
+    'study.cuetTestsSub': '6 subjects · 60-min mock tests',
     'study.chaptersCompleted': '{done} of {total} chapters completed',
 
     // Notes
@@ -175,6 +176,7 @@ abstract final class AppStrings {
     'notes.saveFailed': 'Failed to save note.',
     'notes.deleteTitle': 'Delete note?',
     'notes.deleteBody': 'Remove "{title}" from your saved notes?',
+    'notes.deletedToast': 'Note deleted.',
     'notes.emptyTitle': 'No notes yet',
     'notes.emptyBody':
         'Tap "New Note" to save revision summaries directly to Cloud Firestore.',
@@ -436,6 +438,7 @@ abstract final class AppStrings {
     'study.notes': 'नोट्स',
     'study.interactiveLabs': 'इंटरैक्टिव लैब्स',
     'study.interactiveLabsSub': 'सिमुलेशन और चरण-दर-चरण व्युत्पत्तियाँ',
+    'study.cuetTestsSub': '6 विषय · 60 मिनट के मॉक टेस्ट',
     'study.chaptersCompleted': '{total} में से {done} अध्याय पूरे',
 
     // Notes
@@ -453,6 +456,7 @@ abstract final class AppStrings {
     'notes.saveFailed': 'नोट सहेजा नहीं जा सका।',
     'notes.deleteTitle': 'नोट हटाएं?',
     'notes.deleteBody': 'क्या "{title}" को सहेजे गए नोट्स से हटाना है?',
+    'notes.deletedToast': 'नोट हटाया गया।',
     'notes.emptyTitle': 'अभी कोई नोट नहीं है',
     'notes.emptyBody':
         'सीधे Cloud Firestore में रिवीज़न नोट्स सहेजने के लिए "नया नोट" दबाएं।',

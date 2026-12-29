@@ -286,7 +286,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           messenger,
           key: 'chat_deleted_me_${msg.id}',
           message: 'Message deleted for you.',
-          duration: const Duration(seconds: 4),
+          duration: AppNotifier.actionDuration,
           cooldown: const Duration(seconds: 1),
           action: SnackBarAction(
             label: 'Undo',
@@ -310,6 +310,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     messenger,
                     key: 'chat_undo_failed',
                     isError: true,
+                    duration: AppNotifier.actionDuration,
                     message: AppNotifier.sanitizeErrorMessage(
                       e,
                       fallback: 'Could not restore message.',
@@ -328,6 +329,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           messenger,
           key: 'chat_delete_failed',
           isError: true,
+          duration: AppNotifier.actionDuration,
           message: AppNotifier.sanitizeErrorMessage(
             e,
             fallback: 'Could not delete message right now.',
@@ -355,6 +357,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           messenger,
           key: 'chat_deleted_everyone',
           message: 'Message deleted for everyone.',
+          duration: AppNotifier.actionDuration,
           cooldown: const Duration(seconds: 2),
         );
       } catch (e) {
@@ -362,6 +365,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           messenger,
           key: 'chat_delete_failed',
           isError: true,
+          duration: AppNotifier.actionDuration,
           message: AppNotifier.sanitizeErrorMessage(
             e,
             fallback: 'Could not delete message for everyone.',

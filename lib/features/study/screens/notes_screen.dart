@@ -257,6 +257,18 @@ class _NotesScreenState extends State<NotesScreen> {
             uid: widget.uid,
             noteId: note.id,
           );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(l10n.t('notes.deletedToast', 'Note deleted.')),
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 5),
+              persist: false,
+            ),
+          );
+      }
     }
   }
 

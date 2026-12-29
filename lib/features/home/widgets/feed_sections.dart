@@ -117,6 +117,7 @@ class RecentActivitySection extends StatelessWidget {
   final List<ActivityItem> items;
 
   IconData _iconFor(String type) => switch (type) {
+        'mock_test' => CupertinoIcons.timer_fill,
         'test' => CupertinoIcons.doc_checkmark_fill,
         'note' => CupertinoIcons.square_pencil_fill,
         'progress' => CupertinoIcons.chart_bar_fill,

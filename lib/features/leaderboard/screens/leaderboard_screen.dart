@@ -3,17 +3,19 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_notifier.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../../models/leaderboard_models.dart';
+import '../../../models/mock_test_models.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/firestore_service.dart';
 import '../../../services/points_queue_service.dart';
 
-/// Single-page Leaderboard & Points screen opened from Profile:
+/// Single-page Leaderboard screen opened from Profile:
 /// - Top 3 Podium
 /// - Top 10 List
-/// - Pinned "My Rank" card (avatar, name, short info, rank & score)
+/// - Pinned "My Rank" card (avatar, name, short info, rank, score & test stats)
 /// - Symmetric visibility tier selector (Full / Minimal / Hidden) backed by Firestore rules
 /// - Offline-first queue indicator with one-tap batch sync
 class LeaderboardScreen extends StatefulWidget {
@@ -77,20 +79,25 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         });
       }
       if (!silent && mounted) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              synced > 0
-                  ? 'Synced $synced point event(s) to Leaderboard.'
-                  : 'Leaderboard is up to date.',
-            ),
-          ),
+        AppNotifier.showMessengerOnce(
+          messenger,
+          key: 'leaderboard_sync_done',
+          duration: AppNotifier.actionDuration,
+          message: synced > 0
+              ? 'Synced $synced update(s) to Leaderboard.'
+              : 'Leaderboard is up to date.',
         );
       }
     } catch (e) {
       if (!silent && mounted) {
-        messenger.showSnackBar(
-          SnackBar(content: Text('Offline — points queued safely ($e).')),
+        AppNotifier.showMessengerOnce(
+          messenger,
+          key: 'leaderboard_sync_offline',
+          duration: AppNotifier.actionDuration,
+          message: AppNotifier.sanitizeErrorMessage(
+            e,
+            fallback: 'Offline — progress saved safely on this device.',
+          ),
         );
       }
     } finally {
@@ -275,27 +282,6 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                                     16,
                                   ),
                                   children: [
-                                    // Scoring rules pill
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 8,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: context.glass.accentSoft,
-                                        borderRadius: BorderRadius.circular(14),
-                                      ),
-                                      child: Text(
-                                        '+1 Math Q  ·  +10 Note Done  ·  +100 Chapter (≥60% active dwell)',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: context.colors.primary,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 16),
                                     if (top3.isNotEmpty) ...[
                                       _TopThreePodium(
                                         entries: top3,
@@ -310,7 +296,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                                           _visibility ==
                                                   LeaderboardVisibility.hidden
                                               ? 'Hidden mode active: only your own score is visible.'
-                                              : 'No rankings yet in the "${_visibility.label}" tier. Complete a Quick Math Test or study session to appear first!',
+                                              : 'No rankings yet in the "${_visibility.label}" tier. Complete a test or study session to appear first!',
                                           textAlign: TextAlign.center,
                                           style: context.textStyles.bodySmall,
                                         ),
@@ -467,6 +453,16 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                                               style:
                                                   context.textStyles.labelSmall,
                                             ),
+                                            if (_localTotals
+                                                    .mockTestsCompleted >
+                                                0)
+                                              Text(
+                                                '${_localTotals.mockTestsCompleted} mock test${_localTotals.mockTestsCompleted == 1 ? '' : 's'} · ${DailyActivityLog.formatDuration(_localTotals.totalTimeSpentSeconds)}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: context
+                                                    .textStyles.labelSmall,
+                                              ),
                                           ],
                                         ),
                                       ),

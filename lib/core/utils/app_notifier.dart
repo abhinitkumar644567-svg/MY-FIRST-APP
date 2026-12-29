@@ -10,6 +10,8 @@ class AppNotifier {
   static DateTime Function() _now = DateTime.now;
 
   static const Duration defaultCooldown = Duration(seconds: 6);
+  static const Duration defaultDuration = Duration(seconds: 5);
+  static const Duration actionDuration = Duration(seconds: 5);
 
   /// Exposed strictly for unit tests to advance or mock the clock.
   @visibleForTesting
@@ -50,7 +52,7 @@ class AppNotifier {
     required String message,
     bool isError = false,
     Duration cooldown = defaultCooldown,
-    Duration duration = const Duration(seconds: 3),
+    Duration duration = defaultDuration,
     SnackBarAction? action,
   }) {
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -67,14 +69,15 @@ class AppNotifier {
   }
 
   /// Displays a deduplicated snackbar on a captured [ScaffoldMessengerState]
-  /// (safe across async gaps).
+  /// (safe across async gaps). Explicitly sets `persist: false` so action/Undo
+  /// snackbars auto-dismiss cleanly after [duration] (strict 5s by default).
   static bool showMessengerOnce(
     ScaffoldMessengerState messenger, {
     required String key,
     required String message,
     bool isError = false,
     Duration cooldown = defaultCooldown,
-    Duration duration = const Duration(seconds: 3),
+    Duration duration = defaultDuration,
     SnackBarAction? action,
   }) {
     final clean = message.trim();
@@ -88,6 +91,7 @@ class AppNotifier {
           content: Text(clean),
           behavior: SnackBarBehavior.floating,
           duration: duration,
+          persist: false,
           backgroundColor: isError ? const Color(0xFFDC2626) : null,
           action: action,
         ),

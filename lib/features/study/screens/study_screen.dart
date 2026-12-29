@@ -12,6 +12,7 @@ import '../../../core/widgets/press_scale.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/firestore_service.dart';
+import '../../cuet/screens/cuet_hub_screen.dart';
 import '../../simulations/screens/simulations_hub_screen.dart';
 import 'notes_screen.dart';
 import 'subject_detail_screen.dart';
@@ -150,6 +151,67 @@ class StudyScreen extends StatelessWidget {
                                   l10n.t(
                                     'study.interactiveLabsSub',
                                     'Simulations & step-by-step derivations',
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.textStyles.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            CupertinoIcons.chevron_right,
+                            size: 16,
+                            color: context.glass.textTertiary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  PressScale(
+                    key: const ValueKey('study_cuet_test_card'),
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => CuetHubScreen(uid: profile.uid),
+                        ),
+                      );
+                    },
+                    child: GlassSurface(
+                      borderRadius: 22,
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 46,
+                            height: 46,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF7C3AED).withValues(
+                                alpha: context.isDark ? 0.24 : 0.12,
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Icon(
+                              CupertinoIcons.folder_fill,
+                              size: 22,
+                              color: Color(0xFF7C3AED),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'CUET टेस्ट',
+                                  style: context.textStyles.titleMedium,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  l10n.t(
+                                    'study.cuetTestsSub',
+                                    '6 subjects · 60-min mock tests',
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,

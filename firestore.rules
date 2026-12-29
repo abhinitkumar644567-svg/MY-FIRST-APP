@@ -141,12 +141,24 @@ rules_version = '2';
 // Document ID: Unique event identifier (immutable anti-cheat points ledger; no update/delete)
 // Fields:
 //   - eventId: string (required, 1..120 chars, must equal path {eventId})
-//   - type: string (required, enum ['math_test', 'note_complete', 'chapter_complete'])
+//   - type: string (required, enum ['math_test', 'note_complete', 'chapter_complete', 'mock_test'])
 //   - points: int (required; math_test: 0..50, note_complete: == 10,
-//                  chapter_complete: == 100 with activeDwellSeconds >= 30 and 0.60 <= dwellRatio <= 1.0)
+//                  chapter_complete: == 100 with activeDwellSeconds >= 30 and 0.60 <= dwellRatio <= 1.0,
+//                  mock_test: == 50)
 //   - activeDwellSeconds: int (required, 0..86400)
 //   - dwellRatio: number (required, int or float, 0.0 <= value <= 1.0)
 //   - createdAt: timestamp (required, must equal request.time)
+//
+// Subcollection: users/{uid}/dailyTrack/{dateKey}
+// Document ID: UTC/local date key YYYY-MM-DD (regex ^[0-9]{4}-[0-9]{2}-[0-9]{2}$)
+// Fields:
+//   - dateKey: string (required, immutable, must equal path {dateKey} and match ^[0-9]{4}-[0-9]{2}-[0-9]{2}$)
+//   - timeSpentSeconds: int (required, 0..86400, monotonic non-decreasing on update)
+//   - mockTestsCompleted: int (required, 0..200, monotonic non-decreasing on update)
+//   - lastScore: int (optional, 0..1000)
+//   - lastTotalQuestions: int (optional, 0..500)
+//   - lastPointsEarned: int (optional, 0..500)
+//   - updatedAt: timestamp (required, must equal request.time)
 //
 // Collection: leaderboard/{uid}
 // Document ID: Firebase Auth UID (symmetric-visibility public leaderboard entry)
@@ -256,6 +268,41 @@ rules_version = '2';
 //   - summary: string | null (optional, 0..5000 chars)
 //   - isPublished: bool (optional)
 //   - order: int (optional, 0..500)
+//
+// Collection: cuetConfig/{configId}
+// Read: authenticated users | Write: verified admin custom claim only
+// Fields (at least one of title or subjects required):
+//   - title: string (optional, 1..200 chars)
+//   - subjects: list (optional, <= 12 items, elements must be maps)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: cuetSubjects/{subjectId}
+// Read: authenticated users | Write: verified admin custom claim only
+// Fields:
+//   - id: string (optional, 1..100 chars, must equal path {subjectId} if present)
+//   - name: string (required, 1..120 chars)
+//   - shortLabel: string (optional, 1..24 chars)
+//   - description: string (optional, 0..300 chars)
+//   - iconKey: string (optional, 1..60 chars)
+//   - colorHex: string (optional, 1..20 chars)
+//   - order: int (optional, 0..50)
+//   - slotCount: int (optional, 10..15)
+//   - updatedAt: timestamp (optional)
+//
+// Subcollection: cuetSubjects/{subjectId}/tests/{testId}
+// Read: authenticated users | Write: verified admin custom claim only
+// Fields:
+//   - id: string (optional, 1..128 chars)
+//   - title: string (required, 1..200 chars)
+//   - subjectId: string (optional, 1..100 chars, must equal path {subjectId} if present)
+//   - description: string (optional, 0..2000 chars)
+//   - slotNumber: int (optional, 1..15)
+//   - durationSeconds: int (optional, 60..7200)
+//   - questionCount: int (optional, 0..300)
+//   - jsonUrl: string | null (optional, http/https URL <= 2048 chars or empty/null)
+//   - questions: list (optional, <= 300 items, elements must be maps)
+//   - isActive: bool (optional)
+//   - updatedAt: timestamp (optional)
 //
 // ===============================================================
 
@@ -725,7 +772,7 @@ service cloud.firestore {
              hasOnlyAllowedFields(data, fields) &&
              isValidStringRange(data.eventId, 1, 120) &&
              data.eventId == eventId &&
-             data.type in ['math_test', 'note_complete', 'chapter_complete'] &&
+             data.type in ['math_test', 'note_complete', 'chapter_complete', 'mock_test'] &&
              isValidIntRange(data.activeDwellSeconds, 0, 86400) &&
              (data.dwellRatio is int || data.dwellRatio is float) &&
              data.dwellRatio >= 0.0 &&
@@ -741,10 +788,43 @@ service cloud.firestore {
                 data.points == 100 &&
                 data.activeDwellSeconds >= 30 &&
                 data.dwellRatio >= 0.60 &&
-                data.dwellRatio <= 1.0)
+                data.dwellRatio <= 1.0) ||
+               (data.type == 'mock_test' &&
+                data.points == 50)
              ) &&
              data.createdAt is timestamp &&
              data.createdAt == request.time;
+    }
+
+    function isValidDailyTrack(data, dateKey) {
+      let required = [
+        'dateKey',
+        'timeSpentSeconds',
+        'mockTestsCompleted',
+        'updatedAt'
+      ];
+      let allowed = [
+        'dateKey',
+        'timeSpentSeconds',
+        'mockTestsCompleted',
+        'lastScore',
+        'lastTotalQuestions',
+        'lastPointsEarned',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             dateKey.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") &&
+             data.dateKey is string &&
+             data.dateKey == dateKey &&
+             data.dateKey.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") &&
+             isValidIntRange(data.timeSpentSeconds, 0, 86400) &&
+             isValidIntRange(data.mockTestsCompleted, 0, 200) &&
+             (!('lastScore' in data) || isValidIntRange(data.lastScore, 0, 1000)) &&
+             (!('lastTotalQuestions' in data) || isValidIntRange(data.lastTotalQuestions, 0, 500)) &&
+             (!('lastPointsEarned' in data) || isValidIntRange(data.lastPointsEarned, 0, 500)) &&
+             data.updatedAt is timestamp &&
+             data.updatedAt == request.time;
     }
 
     function isValidLeaderboardEntry(data, uid) {
@@ -1014,6 +1094,88 @@ service cloud.firestore {
              (!('order' in data) || isValidIntRange(data.order, 0, 500));
     }
 
+    function isValidCuetConfig(data) {
+      let allowed = ['title', 'subjects', 'updatedAt'];
+      return hasOnlyAllowedFields(data, allowed) &&
+             ('title' in data || 'subjects' in data) &&
+             isValidOptionalString(data, 'title', 1, 200) &&
+             (!('subjects' in data) ||
+              (data.subjects is list &&
+               data.subjects.size() <= 12 &&
+               (data.subjects.size() < 1 || data.subjects[0] is map) &&
+               (data.subjects.size() < 2 || data.subjects[1] is map) &&
+               (data.subjects.size() < 3 || data.subjects[2] is map) &&
+               (data.subjects.size() < 4 || data.subjects[3] is map) &&
+               (data.subjects.size() < 5 || data.subjects[4] is map) &&
+               (data.subjects.size() < 6 || data.subjects[5] is map) &&
+               (data.subjects.size() < 7 || data.subjects[6] is map) &&
+               (data.subjects.size() < 8 || data.subjects[7] is map) &&
+               (data.subjects.size() < 9 || data.subjects[8] is map) &&
+               (data.subjects.size() < 10 || data.subjects[9] is map) &&
+               (data.subjects.size() < 11 || data.subjects[10] is map) &&
+               (data.subjects.size() < 12 || data.subjects[11] is map))) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidCuetSubject(data, subjectId) {
+      let allowed = [
+        'id',
+        'name',
+        'shortLabel',
+        'description',
+        'iconKey',
+        'colorHex',
+        'order',
+        'slotCount',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, ['name']) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             (!('id' in data) ||
+              (isValidStringRange(data.id, 1, 100) && data.id == subjectId)) &&
+             isValidStringRange(data.name, 1, 120) &&
+             isValidOptionalString(data, 'shortLabel', 1, 24) &&
+             isValidOptionalString(data, 'description', 0, 300) &&
+             isValidOptionalString(data, 'iconKey', 1, 60) &&
+             isValidOptionalString(data, 'colorHex', 1, 20) &&
+             (!('order' in data) || isValidIntRange(data.order, 0, 50)) &&
+             (!('slotCount' in data) || isValidIntRange(data.slotCount, 10, 15)) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidCuetTest(data, subjectId) {
+      let allowed = [
+        'id',
+        'title',
+        'subjectId',
+        'description',
+        'slotNumber',
+        'durationSeconds',
+        'questionCount',
+        'jsonUrl',
+        'questions',
+        'isActive',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, ['title']) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             isValidStringRange(data.title, 1, 200) &&
+             (!('subjectId' in data) ||
+              (isValidSubjectId(data.subjectId) && data.subjectId == subjectId)) &&
+             isValidOptionalString(data, 'description', 0, 2000) &&
+             (!('slotNumber' in data) || isValidIntRange(data.slotNumber, 1, 15)) &&
+             (!('durationSeconds' in data) || isValidIntRange(data.durationSeconds, 60, 7200)) &&
+             (!('questionCount' in data) || isValidIntRange(data.questionCount, 0, 300)) &&
+             isValidNullableUrl(data, 'jsonUrl') &&
+             (!('questions' in data) ||
+              (data.questions is list &&
+               data.questions.size() <= 300 &&
+               (data.questions.size() == 0 || data.questions[0] is map))) &&
+             (!('isActive' in data) || data.isActive is bool) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
     // ===============================================================
     // User Profiles & Private Student Subcollections
     // ===============================================================
@@ -1146,6 +1308,19 @@ service cloud.firestore {
         allow create: if isOwner(uid) &&
                          isValidPointEvent(request.resource.data, eventId);
         allow update, delete: if false;
+      }
+
+      // Per-user daily study time and mock test completion tracker.
+      match /dailyTrack/{dateKey} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow create: if isOwner(uid) &&
+                         isValidDailyTrack(request.resource.data, dateKey);
+        allow update: if isOwner(uid) &&
+                         isValidDailyTrack(request.resource.data, dateKey) &&
+                         areImmutableFieldsUnchanged(['dateKey']) &&
+                         request.resource.data.timeSpentSeconds >= resource.data.timeSpentSeconds &&
+                         request.resource.data.mockTestsCompleted >= resource.data.mockTestsCompleted;
+        allow delete: if false;
       }
     }
 
@@ -1300,6 +1475,24 @@ service cloud.firestore {
         match /answerKeys/{questionId} {
           allow read, write: if false;
         }
+      }
+    }
+
+    match /cuetConfig/{configId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidCuetConfig(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /cuetSubjects/{subjectId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidCuetSubject(request.resource.data, subjectId);
+      allow delete: if isAdmin();
+
+      match /tests/{testId} {
+        allow read: if isAuthenticated();
+        allow create, update: if isAdmin() && isValidCuetTest(request.resource.data, subjectId);
+        allow delete: if isAdmin();
       }
     }
 
