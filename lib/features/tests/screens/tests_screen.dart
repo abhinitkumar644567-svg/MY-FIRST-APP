@@ -11,6 +11,7 @@ import '../../../core/widgets/press_scale.dart';
 import '../../../core/widgets/shimmer_skeleton.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
+import '../../../services/cuet_mock_test_repository.dart';
 import '../../../services/firestore_service.dart';
 import '../../cuet/screens/mock_test_runner_screen.dart';
 import '../../../models/mock_test_models.dart';
@@ -204,7 +205,7 @@ class _TestsList extends StatelessWidget {
                 : subject.accentColor;
 
             return PressScale(
-              onTap: () {
+              onTap: () async {
                 if (test.hasInlineQuestions) {
                   try {
                     final parsed = MockTestParser.parseDecoded(
@@ -233,6 +234,38 @@ class _TestsList extends StatelessWidget {
                     return;
                   } catch (_) {
                     // Fall back to TestDetailScreen if question payload is malformed.
+                  }
+                } else if (test.isCuetSubcollectionTest) {
+                  try {
+                    final repo = CuetMockTestRepository();
+                    final parsed = await repo.loadQuestionsForTest(
+                      uid: uid,
+                      summary: CuetTestSummary(
+                        id: test.id,
+                        title: test.title,
+                        subjectId: test.subjectId,
+                        chapter: test.chapter ?? '',
+                        description: test.description,
+                        exam: test.exam ?? 'CUET UG',
+                        totalQuestions: test.questionCount,
+                        order: test.order,
+                        sourceCollection:
+                            test.sourceCollection ?? 'cuetTests',
+                      ),
+                    );
+                    if (!context.mounted) return;
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => MockTestRunnerScreen(
+                          uid: uid,
+                          test: parsed,
+                          repository: repo,
+                        ),
+                      ),
+                    );
+                    return;
+                  } catch (_) {
+                    if (!context.mounted) return;
                   }
                 }
                 Navigator.of(context).push(

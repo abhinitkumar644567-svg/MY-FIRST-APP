@@ -194,7 +194,9 @@ class OnlineTest {
     this.visibility = 'public',
     this.order = 0,
     this.examType,
+    this.exam,
     this.chapter,
+    this.sourceCollection,
     this.rawQuestions = const [],
   });
 
@@ -212,11 +214,16 @@ class OnlineTest {
   final String visibility;
   final int order;
   final String? examType;
+  final String? exam;
   final String? chapter;
+  final String? sourceCollection;
   final List<Map<String, dynamic>> rawQuestions;
 
   bool get isUpcoming => scheduledAt.isAfter(DateTime.now());
   bool get hasInlineQuestions => rawQuestions.isNotEmpty;
+  bool get isCuetSubcollectionTest =>
+      sourceCollection == 'cuetTests' ||
+      (!hasInlineQuestions && questionCount > 0 && examType == 'cuet');
 
   factory OnlineTest.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc, {
@@ -251,8 +258,9 @@ class OnlineTest {
         data['scheduledAt'] ?? data['createdAt'] ?? data['updatedAt'],
       ),
       difficulty: (data['difficulty'] as String?) ?? 'Standard',
-      questionCount:
-          (data['questionCount'] as num?)?.toInt() ?? safeQuestions.length,
+      questionCount: (data['totalQuestions'] as num?)?.toInt() ??
+          (data['questionCount'] as num?)?.toInt() ??
+          safeQuestions.length,
       isActive: (data['isActive'] as bool?) ?? true,
       isPublished: (data['isPublished'] as bool?) ?? true,
       visibility: (data['visibility'] as String?) ?? 'public',
@@ -260,7 +268,9 @@ class OnlineTest {
           (data['slotNumber'] as num?)?.toInt() ??
           0,
       examType: data['examType'] as String?,
+      exam: data['exam'] as String?,
       chapter: data['chapter'] as String?,
+      sourceCollection: data['sourceCollection'] as String?,
       rawQuestions: safeQuestions,
     );
   }

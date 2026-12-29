@@ -184,7 +184,7 @@ rules_version = '2';
 //   - subjectId: string (required, 1..100 chars)
 //   - description: string (required, 0..2000 chars)
 //   - durationMinutes: int (required, 1..360)
-//   - totalMarks: int (required, 1..1000)
+//   - totalMarks: int (required, 1..50000)
 //   - scheduledAt: timestamp (required)
 //   - difficulty: string (required, 1..50 chars)
 //   - questions: list (optional, <= 200 items, elements must be maps)
@@ -195,13 +195,16 @@ rules_version = '2';
 //   - createdByUid: string (optional, 1..128 chars)
 //   - createdByEmail: string (optional, 0..254 chars)
 //   - subject: string (optional, 1..100 chars)
+//   - exam: string (optional, 1..60 chars)
 //   - examType: string (optional, 1..60 chars)
 //   - chapter: string (optional, 0..200 chars)
 //   - order: int (optional, 0..500)
 //   - slotNumber: int (optional, 1..50)
-//   - questionCount: int (optional, 0..300)
+//   - totalQuestions: int (optional, 0..5000)
+//   - questionCount: int (optional, 0..5000)
 //   - durationSeconds: int (optional, 60..7200)
 //   - isActive: bool (optional)
+//   - sourceCollection: string (optional, 1..60 chars)
 //
 // Subcollection: tests/{testId}/questions/{questionId}
 // Read: authenticated users if parent test is published (or isPublished absent) or isAdminGroup() | Write: isAdminGroup()
@@ -349,6 +352,52 @@ rules_version = '2';
 //
 // Collection: cuet_tests/{docId}
 // Read: authenticated users if published (or isPublished absent) or isAdminGroup() | Create/Update/Delete: isAdminGroup()
+//
+// Collection: cuetTests/{testId}
+// Scalable CUET question-bank test metadata (no inline questions array).
+// Read: authenticated users if published (or isPublished absent) or isAdminGroup() | Write: isAdminGroup()
+// Fields:
+//   - title: string (required, 1..200 chars)
+//   - id: string (optional, 1..128 chars)
+//   - subjectId: string (optional, 1..100 chars)
+//   - subject: string (optional, 1..100 chars)
+//   - chapter: string (optional, 0..200 chars)
+//   - description: string (optional, 0..2000 chars)
+//   - exam: string (optional, 1..60 chars)
+//   - examType: string (optional, 1..60 chars)
+//   - durationMinutes: int (optional, 1..360)
+//   - durationSeconds: int (optional, 60..7200)
+//   - totalQuestions: int (optional, 0..5000)
+//   - questionCount: int (optional, 0..5000)
+//   - totalMarks: int (optional, 0..50000)
+//   - order: int (optional, 0..5000)
+//   - slotNumber: int (optional, 1..500)
+//   - isPublished: bool (optional)
+//   - isActive: bool (optional)
+//   - visibility: string (optional, 1..30 chars)
+//   - createdAt: timestamp (optional)
+//   - updatedAt: timestamp (optional)
+//   - createdByUid: string (optional, 1..128 chars)
+//   - createdByEmail: string (optional, 0..254 chars)
+//   - source: string (optional, 1..40 chars)
+//   - jsonUrl: string | null (optional, http/https URL <= 2048 chars or empty/null)
+//   - batchCount: int (optional, 0..500)
+//
+// Subcollection: cuetTests/{testId}/questions/{questionId}
+// Read: authenticated users if parent test exists and is published (or isPublished absent) or isAdminGroup() | Write: isAdminGroup()
+// Fields:
+//   - prompt: string (required, 1..5000 chars)
+//   - options: list<string> (required, 2..6 items, each 0..2000 chars)
+//   - id: string (optional, 1..128 chars)
+//   - order: int (optional, 0..10000)
+//   - correctIndex: int | null (optional, 0..5 or null)
+//   - explanation: string | null (optional, 0..5000 chars or null)
+//   - section: string | null (optional, 0..120 chars or null)
+//   - chapter: string | null (optional, 0..200 chars or null)
+//   - marks: int (optional, 1..100)
+//   - negativeMarks: number (optional, int or float, 0..20)
+//   - createdAt: timestamp (optional)
+//   - updatedAt: timestamp (optional)
 //
 // ===============================================================
 
@@ -984,13 +1033,16 @@ service cloud.firestore {
         'createdByUid',
         'createdByEmail',
         'subject',
+        'exam',
         'examType',
         'chapter',
         'order',
         'slotNumber',
+        'totalQuestions',
         'questionCount',
         'durationSeconds',
-        'isActive'
+        'isActive',
+        'sourceCollection'
       ];
       return hasRequiredFields(data, required) &&
              hasOnlyAllowedFields(data, allowed) &&
@@ -999,7 +1051,7 @@ service cloud.firestore {
              isValidSubjectId(data.subjectId) &&
              isValidStringRange(data.description, 0, 2000) &&
              isValidIntRange(data.durationMinutes, 1, 360) &&
-             isValidIntRange(data.totalMarks, 1, 1000) &&
+             isValidIntRange(data.totalMarks, 1, 50000) &&
              data.scheduledAt is timestamp &&
              isValidStringRange(data.difficulty, 1, 50) &&
              (!('questions' in data) ||
@@ -1013,13 +1065,16 @@ service cloud.firestore {
              isValidOptionalString(data, 'createdByUid', 1, 128) &&
              isValidOptionalString(data, 'createdByEmail', 0, 254) &&
              isValidOptionalString(data, 'subject', 1, 100) &&
+             isValidOptionalString(data, 'exam', 1, 60) &&
              isValidOptionalString(data, 'examType', 1, 60) &&
              isValidOptionalString(data, 'chapter', 0, 200) &&
              (!('order' in data) || isValidIntRange(data.order, 0, 500)) &&
              (!('slotNumber' in data) || isValidIntRange(data.slotNumber, 1, 50)) &&
-             (!('questionCount' in data) || isValidIntRange(data.questionCount, 0, 300)) &&
+             (!('totalQuestions' in data) || isValidIntRange(data.totalQuestions, 0, 5000)) &&
+             (!('questionCount' in data) || isValidIntRange(data.questionCount, 0, 5000)) &&
              (!('durationSeconds' in data) || isValidIntRange(data.durationSeconds, 60, 7200)) &&
-             (!('isActive' in data) || data.isActive is bool);
+             (!('isActive' in data) || data.isActive is bool) &&
+             isValidOptionalString(data, 'sourceCollection', 1, 60);
     }
 
     function isValidAnnouncement(data) {
@@ -1306,6 +1361,108 @@ service cloud.firestore {
              (!('order' in data) || isValidIntRange(data.order, 0, 500)) &&
              (!('durationMinutes' in data) || isValidIntRange(data.durationMinutes, 1, 360)) &&
              (!('totalMarks' in data) || isValidIntRange(data.totalMarks, 0, 2000));
+    }
+
+    function isValidCuetTestMeta(data) {
+      let allowed = [
+        'title',
+        'id',
+        'subjectId',
+        'subject',
+        'chapter',
+        'description',
+        'exam',
+        'examType',
+        'durationMinutes',
+        'durationSeconds',
+        'totalQuestions',
+        'questionCount',
+        'totalMarks',
+        'order',
+        'slotNumber',
+        'isPublished',
+        'isActive',
+        'visibility',
+        'createdAt',
+        'updatedAt',
+        'createdByUid',
+        'createdByEmail',
+        'source',
+        'jsonUrl',
+        'batchCount'
+      ];
+      return hasRequiredFields(data, ['title']) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             isValidStringRange(data.title, 1, 200) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             isValidOptionalString(data, 'subjectId', 1, 100) &&
+             isValidOptionalString(data, 'subject', 1, 100) &&
+             isValidOptionalString(data, 'chapter', 0, 200) &&
+             isValidOptionalString(data, 'description', 0, 2000) &&
+             isValidOptionalString(data, 'exam', 1, 60) &&
+             isValidOptionalString(data, 'examType', 1, 60) &&
+             (!('durationMinutes' in data) || isValidIntRange(data.durationMinutes, 1, 360)) &&
+             (!('durationSeconds' in data) || isValidIntRange(data.durationSeconds, 60, 7200)) &&
+             (!('totalQuestions' in data) || isValidIntRange(data.totalQuestions, 0, 5000)) &&
+             (!('questionCount' in data) || isValidIntRange(data.questionCount, 0, 5000)) &&
+             (!('totalMarks' in data) || isValidIntRange(data.totalMarks, 0, 50000)) &&
+             (!('order' in data) || isValidIntRange(data.order, 0, 5000)) &&
+             (!('slotNumber' in data) || isValidIntRange(data.slotNumber, 1, 500)) &&
+             (!('isPublished' in data) || data.isPublished is bool) &&
+             (!('isActive' in data) || data.isActive is bool) &&
+             isValidOptionalString(data, 'visibility', 1, 30) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+             isValidOptionalString(data, 'createdByUid', 1, 128) &&
+             isValidOptionalString(data, 'createdByEmail', 0, 254) &&
+             isValidOptionalString(data, 'source', 1, 40) &&
+             isValidNullableUrl(data, 'jsonUrl') &&
+             (!('batchCount' in data) || isValidIntRange(data.batchCount, 0, 500));
+    }
+
+    function isValidCuetQuestionDoc(data) {
+      let required = ['prompt', 'options'];
+      let allowed = [
+        'prompt',
+        'options',
+        'id',
+        'order',
+        'correctIndex',
+        'explanation',
+        'section',
+        'chapter',
+        'marks',
+        'negativeMarks',
+        'updatedAt',
+        'createdAt'
+      ];
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             isValidStringRange(data.prompt, 1, 5000) &&
+             data.options is list &&
+             data.options.size() >= 2 &&
+             data.options.size() <= 6 &&
+             isValidStringRange(data.options[0], 0, 2000) &&
+             isValidStringRange(data.options[1], 0, 2000) &&
+             (data.options.size() < 3 || isValidStringRange(data.options[2], 0, 2000)) &&
+             (data.options.size() < 4 || isValidStringRange(data.options[3], 0, 2000)) &&
+             (data.options.size() < 5 || isValidStringRange(data.options[4], 0, 2000)) &&
+             (data.options.size() < 6 || isValidStringRange(data.options[5], 0, 2000)) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             (!('order' in data) || isValidIntRange(data.order, 0, 10000)) &&
+             (!('correctIndex' in data) ||
+              data.correctIndex == null ||
+              isValidIntRange(data.correctIndex, 0, 5)) &&
+             isValidNullableString(data, 'explanation', 0, 5000) &&
+             isValidNullableString(data, 'section', 0, 120) &&
+             isValidNullableString(data, 'chapter', 0, 200) &&
+             (!('marks' in data) || isValidIntRange(data.marks, 1, 100)) &&
+             (!('negativeMarks' in data) ||
+              ((data.negativeMarks is int || data.negativeMarks is float) &&
+               data.negativeMarks >= 0 &&
+               data.negativeMarks <= 20)) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+             (!('createdAt' in data) || data.createdAt is timestamp);
     }
 
     // ===============================================================
@@ -1694,6 +1851,25 @@ service cloud.firestore {
                             get(/databases/$(database)/documents/cuetSubjects/$(subjectId)/tests/$(testId)).data.isPublished == true)));
           allow create, update, delete: if isAdminGroup();
         }
+      }
+    }
+
+    match /cuetTests/{testId} {
+      allow read: if isAuthenticated() &&
+                     (!('isPublished' in resource.data) ||
+                      resource.data.isPublished == true ||
+                      isAdminGroup());
+      allow create, update: if isAdminGroup() && isValidCuetTestMeta(request.resource.data);
+      allow delete: if isAdminGroup();
+
+      match /questions/{questionId} {
+        allow read: if isAuthenticated() &&
+                       (isAdminGroup() ||
+                        (exists(/databases/$(database)/documents/cuetTests/$(testId)) &&
+                         (!('isPublished' in get(/databases/$(database)/documents/cuetTests/$(testId)).data) ||
+                          get(/databases/$(database)/documents/cuetTests/$(testId)).data.isPublished == true)));
+        allow create, update: if isAdminGroup() && isValidCuetQuestionDoc(request.resource.data);
+        allow delete: if isAdminGroup();
       }
     }
 

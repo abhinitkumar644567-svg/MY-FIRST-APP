@@ -152,6 +152,205 @@ class MockTestQuestion {
   }
 }
 
+/// How imported CUET JSON questions are stored in Firestore.
+enum CuetImportMode {
+  /// Always creates a new unique `cuetTests/{testId}` set (never overwrites).
+  newTest,
+
+  /// Merges questions into an existing `cuetTests/{testId}` subcollection.
+  appendToExisting,
+}
+
+/// Conflict policy when a question `id` already exists in the target test.
+enum CuetDuplicateStrategy {
+  /// Leave existing question doc untouched and only add brand-new IDs.
+  skip,
+
+  /// Update matching question doc via `SetOptions(merge: true)`.
+  overwrite,
+}
+
+/// Validation report shown in the CUET Admin Importer before uploading.
+class CuetImportValidation {
+  const CuetImportValidation({
+    required this.questionCount,
+    required this.fourOptionCount,
+    required this.missingAnswerCount,
+    required this.missingIdCount,
+    required this.duplicateIdsInPayload,
+    required this.warnings,
+    this.existingDuplicateIds = const [],
+  });
+
+  final int questionCount;
+  final int fourOptionCount;
+  final int missingAnswerCount;
+  final int missingIdCount;
+  final List<String> duplicateIdsInPayload;
+  final List<String> existingDuplicateIds;
+  final List<String> warnings;
+
+  bool get hasDuplicatesInPayload => duplicateIdsInPayload.isNotEmpty;
+  bool get hasExistingDuplicates => existingDuplicateIds.isNotEmpty;
+  bool get allFourOptions => fourOptionCount == questionCount;
+
+  String summaryLine({required CuetImportMode mode, String? targetTitle}) {
+    final target = mode == CuetImportMode.appendToExisting
+        ? 'Append to "${targetTitle ?? 'existing test'}"'
+        : 'Save as new set';
+    return '$questionCount question${questionCount == 1 ? '' : 's'} detected — $target';
+  }
+}
+
+/// Combined parsed test payload + pre-upload validation report.
+class CuetParsedImport {
+  const CuetParsedImport({
+    required this.definition,
+    required this.validation,
+  });
+
+  final MockTestDefinition definition;
+  final CuetImportValidation validation;
+}
+
+/// Live progress snapshot emitted while committing chunked Firestore WriteBatches.
+class CuetImportProgress {
+  const CuetImportProgress({
+    required this.completedQuestions,
+    required this.totalQuestions,
+    required this.completedBatches,
+    required this.totalBatches,
+    required this.phaseLabel,
+  });
+
+  final int completedQuestions;
+  final int totalQuestions;
+  final int completedBatches;
+  final int totalBatches;
+  final String phaseLabel;
+
+  double get fraction => totalQuestions <= 0
+      ? 0.0
+      : (completedQuestions / totalQuestions).clamp(0.0, 1.0);
+}
+
+/// Outcome returned after an additive or merge CUET JSON import.
+class CuetImportResult {
+  const CuetImportResult({
+    required this.testId,
+    required this.title,
+    required this.subjectId,
+    required this.mode,
+    required this.addedCount,
+    required this.updatedCount,
+    required this.skippedCount,
+    required this.totalQuestionsInTest,
+    required this.batchesCommitted,
+  });
+
+  final String testId;
+  final String title;
+  final String subjectId;
+  final CuetImportMode mode;
+  final int addedCount;
+  final int updatedCount;
+  final int skippedCount;
+  final int totalQuestionsInTest;
+  final int batchesCommitted;
+}
+
+/// Lightweight metadata entry for a published CUET test/set listed in real time.
+/// Questions live inside `cuetTests/{id}/questions/{questionId}` (no 1 MiB cap).
+class CuetTestSummary {
+  const CuetTestSummary({
+    required this.id,
+    required this.title,
+    required this.subjectId,
+    this.chapter = '',
+    this.description = '',
+    this.exam = 'CUET UG',
+    this.durationMinutes = MockTestDefinition.fixedDurationMinutes,
+    this.durationSeconds = MockTestDefinition.fixedDurationSeconds,
+    this.totalQuestions = 0,
+    this.totalMarks = 0,
+    this.order = 0,
+    this.slotNumber,
+    this.batchCount = 1,
+    this.isPublished = true,
+    this.isActive = true,
+    this.sourceCollection = 'cuetTests',
+    this.jsonUrl,
+    this.inlineQuestions = const [],
+    this.createdAt,
+    this.updatedAt,
+    this.bestScore,
+    this.bestTotal,
+    this.completed = false,
+  });
+
+  final String id;
+  final String title;
+  final String subjectId;
+  final String chapter;
+  final String description;
+  final String exam;
+  final int durationMinutes;
+  final int durationSeconds;
+  final int totalQuestions;
+  final int totalMarks;
+  final int order;
+  final int? slotNumber;
+  final int batchCount;
+  final bool isPublished;
+  final bool isActive;
+  final String sourceCollection; // 'cuetTests' | 'cuetSubjects' | 'local'
+  final String? jsonUrl;
+  final List<MockTestQuestion> inlineQuestions;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+  final int? bestScore;
+  final int? bestTotal;
+  final bool completed;
+
+  bool get hasInlineQuestions => inlineQuestions.isNotEmpty;
+  bool get hasQuestions =>
+      totalQuestions > 0 ||
+      inlineQuestions.isNotEmpty ||
+      (jsonUrl != null && jsonUrl!.trim().isNotEmpty);
+
+  CuetTestSummary copyWith({
+    int? bestScore,
+    int? bestTotal,
+    bool? completed,
+  }) {
+    return CuetTestSummary(
+      id: id,
+      title: title,
+      subjectId: subjectId,
+      chapter: chapter,
+      description: description,
+      exam: exam,
+      durationMinutes: durationMinutes,
+      durationSeconds: durationSeconds,
+      totalQuestions: totalQuestions,
+      totalMarks: totalMarks,
+      order: order,
+      slotNumber: slotNumber,
+      batchCount: batchCount,
+      isPublished: isPublished,
+      isActive: isActive,
+      sourceCollection: sourceCollection,
+      jsonUrl: jsonUrl,
+      inlineQuestions: inlineQuestions,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      bestScore: bestScore ?? this.bestScore,
+      bestTotal: bestTotal ?? this.bestTotal,
+      completed: completed ?? this.completed,
+    );
+  }
+}
+
 /// Complete playable Mock Test converted dynamically from JSON.
 /// Default timer is strictly fixed to 60 minutes (3600 seconds).
 class MockTestDefinition {
@@ -160,6 +359,9 @@ class MockTestDefinition {
     required this.title,
     required this.subjectId,
     this.description = '',
+    this.chapter = '',
+    this.exam = 'CUET UG',
+    this.order = 0,
     this.durationSeconds = fixedDurationSeconds,
     this.slotNumber,
     this.source = 'json_import',
@@ -174,19 +376,25 @@ class MockTestDefinition {
   final String title;
   final String subjectId;
   final String description;
+  final String chapter;
+  final String exam;
+  final int order;
   final int durationSeconds;
   final int? slotNumber;
   final String source; // 'firebase' | 'storage' | 'json_import'
   final List<MockTestQuestion> questions;
   final DateTime? updatedAt;
 
-  int get totalMarks => questions.fold(0, (sum, q) => sum + q.marks);
+  int get totalMarks => questions.fold(0, (acc, q) => acc + q.marks);
 
   MockTestDefinition copyWith({
     String? id,
     String? title,
     String? subjectId,
     String? description,
+    String? chapter,
+    String? exam,
+    int? order,
     int? durationSeconds,
     int? slotNumber,
     String? source,
@@ -198,6 +406,9 @@ class MockTestDefinition {
       title: title ?? this.title,
       subjectId: subjectId ?? this.subjectId,
       description: description ?? this.description,
+      chapter: chapter ?? this.chapter,
+      exam: exam ?? this.exam,
+      order: order ?? this.order,
       durationSeconds: durationSeconds ?? this.durationSeconds,
       slotNumber: slotNumber ?? this.slotNumber,
       source: source ?? this.source,
@@ -211,6 +422,9 @@ class MockTestDefinition {
         'title': title,
         'subjectId': subjectId,
         'description': description,
+        if (chapter.isNotEmpty) 'chapter': chapter,
+        'exam': exam,
+        'order': order,
         'durationSeconds': durationSeconds,
         if (slotNumber != null) 'slotNumber': slotNumber,
         'source': source,
@@ -253,6 +467,11 @@ class MockTestDefinition {
           : 'Mock Test',
       subjectId: (map['subjectId'] as String?)?.trim() ?? 'general_test',
       description: (map['description'] as String?)?.trim() ?? '',
+      chapter: (map['chapter'] as String?)?.trim() ?? '',
+      exam: (map['exam'] as String?)?.trim().isNotEmpty == true
+          ? (map['exam'] as String).trim()
+          : 'CUET UG',
+      order: (map['order'] as num?)?.toInt() ?? 0,
       durationSeconds: fixedDurationSeconds,
       slotNumber: (map['slotNumber'] as num?)?.toInt(),
       source: (map['source'] as String?) ?? 'json_import',
@@ -265,7 +484,10 @@ class MockTestDefinition {
 /// Converts raw JSON strings or decoded JSON objects into playable
 /// [MockTestDefinition] objects with strict validation and clear errors.
 abstract final class MockTestParser {
-  static MockTestDefinition parseJsonString(
+  static const int maxQuestionsPerBatch = 2000;
+
+  /// Parses raw JSON and returns both normalized definition and validation report.
+  static CuetParsedImport parseAndValidate(
     String rawJson, {
     required String fallbackSubjectId,
     String? fallbackTitle,
@@ -287,7 +509,7 @@ abstract final class MockTestParser {
       );
     }
 
-    return parseDecoded(
+    return parseDecodedAndValidate(
       decoded,
       fallbackSubjectId: fallbackSubjectId,
       fallbackTitle: fallbackTitle,
@@ -297,7 +519,7 @@ abstract final class MockTestParser {
     );
   }
 
-  static MockTestDefinition parseDecoded(
+  static CuetParsedImport parseDecodedAndValidate(
     Object? decoded, {
     required String fallbackSubjectId,
     String? fallbackTitle,
@@ -337,23 +559,65 @@ abstract final class MockTestParser {
       );
     }
 
-    if (rawQuestions.length > 300) {
+    if (rawQuestions.length > maxQuestionsPerBatch) {
       throw const FormatException(
-        'A single mock test can contain at most 300 questions.',
+        'A single JSON import can contain at most $maxQuestionsPerBatch questions. Split it into smaller batches.',
       );
     }
 
     final questions = <MockTestQuestion>[];
+    final seenIds = <String>{};
+    final duplicateIds = <String>[];
+    var fourOptionCount = 0;
+    var missingAnswerCount = 0;
+    var missingIdCount = 0;
+    final warnings = <String>[];
+
     for (var i = 0; i < rawQuestions.length; i++) {
       final entry = rawQuestions[i];
       if (entry is! Map) {
         throw FormatException('Question ${i + 1} must be a JSON object.');
       }
-      questions.add(
-        MockTestQuestion.fromJson(
-          Map<String, dynamic>.from(entry),
-          index: i,
-        ),
+      final entryMap = Map<String, dynamic>.from(entry);
+      final rawExplicitId = (entryMap['id'] ?? entryMap['qid'])?.toString().trim();
+      if (rawExplicitId == null || rawExplicitId.isEmpty) {
+        missingIdCount++;
+      }
+
+      final q = MockTestQuestion.fromJson(entryMap, index: i);
+      if (q.options.length == 4) {
+        fourOptionCount++;
+      }
+      if (!q.hasAnswerKey) {
+        missingAnswerCount++;
+      }
+      if (rawExplicitId != null && rawExplicitId.isNotEmpty) {
+        if (!seenIds.add(rawExplicitId)) {
+          duplicateIds.add(rawExplicitId);
+        }
+      }
+      questions.add(q);
+    }
+
+    final nonFourCount = questions.length - fourOptionCount;
+    if (nonFourCount > 0) {
+      warnings.add(
+        '$nonFourCount question${nonFourCount == 1 ? '' : 's'} do not have exactly 4 options.',
+      );
+    }
+    if (missingAnswerCount > 0) {
+      warnings.add(
+        '$missingAnswerCount question${missingAnswerCount == 1 ? '' : 's'} are missing a valid answerIndex/answer.',
+      );
+    }
+    if (duplicateIds.isNotEmpty) {
+      warnings.add(
+        '${duplicateIds.length} duplicate ID${duplicateIds.length == 1 ? '' : 's'} found inside this JSON.',
+      );
+    }
+    if (missingIdCount > 0) {
+      warnings.add(
+        '$missingIdCount question${missingIdCount == 1 ? '' : 's'} have no ID (auto-IDs will be assigned).',
       );
     }
 
@@ -362,7 +626,7 @@ abstract final class MockTestParser {
         ? rawId
         : (fallbackId != null && fallbackId.trim().isNotEmpty)
             ? fallbackId.trim()
-            : '${fallbackSubjectId}_slot_${slotNumber ?? DateTime.now().millisecondsSinceEpoch}';
+            : '${fallbackSubjectId}_set_${DateTime.now().millisecondsSinceEpoch}';
 
     final rawTitle = (root['title'] ?? root['name'])?.toString().trim();
     final title = (rawTitle != null && rawTitle.isNotEmpty)
@@ -376,18 +640,24 @@ abstract final class MockTestParser {
             ?.toString()
             .trim() ??
         '';
-    final rawSubject = (root['subjectId'] ?? root['subject'])?.toString().trim();
-    final resolvedSubject = (rawSubject != null && rawSubject.isNotEmpty)
-        ? fallbackSubjectId // Keep slot assignment under the selected subject
-        : fallbackSubjectId;
+    final rawChapter = (root['chapter'] ?? root['topic'])?.toString().trim() ?? '';
+    final rawExam = (root['exam'] ?? root['examName'])?.toString().trim();
+    final resolvedExam =
+        (rawExam != null && rawExam.isNotEmpty) ? rawExam : 'CUET UG';
+    final resolvedOrder = (root['order'] is num)
+        ? (root['order'] as num).toInt()
+        : (slotNumber ?? 0);
     final resolvedSlot = slotNumber ??
         ((root['slotNumber'] is num) ? (root['slotNumber'] as num).toInt() : null);
 
-    return MockTestDefinition(
+    final definition = MockTestDefinition(
       id: safeId,
       title: title,
-      subjectId: resolvedSubject,
+      subjectId: fallbackSubjectId,
       description: rawDesc,
+      chapter: rawChapter,
+      exam: resolvedExam,
+      order: resolvedOrder,
       // Always enforce the fixed 1-hour (3600s) mock test countdown timer.
       durationSeconds: MockTestDefinition.fixedDurationSeconds,
       slotNumber: resolvedSlot,
@@ -395,6 +665,53 @@ abstract final class MockTestParser {
       questions: questions,
       updatedAt: DateTime.now(),
     );
+
+    final validation = CuetImportValidation(
+      questionCount: questions.length,
+      fourOptionCount: fourOptionCount,
+      missingAnswerCount: missingAnswerCount,
+      missingIdCount: missingIdCount,
+      duplicateIdsInPayload: duplicateIds,
+      warnings: warnings,
+    );
+
+    return CuetParsedImport(definition: definition, validation: validation);
+  }
+
+  static MockTestDefinition parseJsonString(
+    String rawJson, {
+    required String fallbackSubjectId,
+    String? fallbackTitle,
+    String? fallbackId,
+    int? slotNumber,
+    String source = 'json_import',
+  }) {
+    return parseAndValidate(
+      rawJson,
+      fallbackSubjectId: fallbackSubjectId,
+      fallbackTitle: fallbackTitle,
+      fallbackId: fallbackId,
+      slotNumber: slotNumber,
+      source: source,
+    ).definition;
+  }
+
+  static MockTestDefinition parseDecoded(
+    Object? decoded, {
+    required String fallbackSubjectId,
+    String? fallbackTitle,
+    String? fallbackId,
+    int? slotNumber,
+    String source = 'json_import',
+  }) {
+    return parseDecodedAndValidate(
+      decoded,
+      fallbackSubjectId: fallbackSubjectId,
+      fallbackTitle: fallbackTitle,
+      fallbackId: fallbackId,
+      slotNumber: slotNumber,
+      source: source,
+    ).definition;
   }
 }
 
