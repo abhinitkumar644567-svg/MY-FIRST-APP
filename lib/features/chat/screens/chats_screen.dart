@@ -119,10 +119,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
   int _selectedSegment = 0; // 0 = Chats, 1 = People
   String _searchQuery = '';
 
+  static const int _peoplePageSize = 20;
+
   GroupChatSummary? _groupSummary;
   List<DirectChatRoom> _directRooms = const [];
   List<DirectoryUser> _knownContacts = const [];
   List<DirectoryUser> _directoryCache = const [];
+  List<DirectoryUser> _pagedUsers = const [];
+  Object? _peopleCursor;
+  bool _hasMorePeople = true;
+  bool _loadingPeople = false;
+  bool _loadingMorePeople = false;
+  bool _peopleLoadFailed = false;
   bool _cacheLoaded = false;
 
   StreamSubscription<GroupChatSummary?>? _groupSub;
@@ -133,6 +141,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   @override
   void initState() {
     super.initState();
+    _peopleScrollController.addListener(_onPeopleScroll);
     unawaited(_hydrateCache());
   }
 
@@ -140,7 +149,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_streamsBound && widget.profile.hasValidPhone) {
-      _bindStreams(context.read<FirestoreService>());
+      final firestore = context.read<FirestoreService>();
+      _bindStreams(firestore);
+      unawaited(_refreshPeople(firestore));
     }
   }
 
@@ -150,24 +161,41 @@ class _ChatsScreenState extends State<ChatsScreen> {
     if (oldWidget.profile.uid != widget.profile.uid) {
       _cancelStreams();
       _cacheLoaded = false;
+      _pagedUsers = const [];
+      _peopleCursor = null;
+      _hasMorePeople = true;
       unawaited(_hydrateCache());
       if (widget.profile.hasValidPhone) {
-        _bindStreams(context.read<FirestoreService>());
+        final firestore = context.read<FirestoreService>();
+        _bindStreams(firestore);
+        unawaited(_refreshPeople(firestore));
       }
     } else if (!oldWidget.profile.hasValidPhone &&
         widget.profile.hasValidPhone &&
         !_streamsBound) {
-      _bindStreams(context.read<FirestoreService>());
+      final firestore = context.read<FirestoreService>();
+      _bindStreams(firestore);
+      unawaited(_refreshPeople(firestore));
     }
   }
 
   @override
   void dispose() {
     _cancelStreams();
+    _peopleScrollController.removeListener(_onPeopleScroll);
     _searchController.dispose();
     _chatsScrollController.dispose();
     _peopleScrollController.dispose();
     super.dispose();
+  }
+
+  void _onPeopleScroll() {
+    if (_selectedSegment != 1 || !_peopleScrollController.hasClients) return;
+    if (_loadingPeople || _loadingMorePeople || !_hasMorePeople) return;
+    final pos = _peopleScrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 200) {
+      unawaited(_loadMorePeople());
+    }
   }
 
   Future<void> _hydrateCache() async {
@@ -176,12 +204,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
       _prefs.getCachedGroupSummary(),
       _prefs.getCachedDirectChats(uid),
       _prefs.getKnownContacts(uid),
+      _prefs.getCachedDirectory(uid),
     ]);
     if (!mounted || widget.profile.uid != uid) return;
 
     final groupJson = results[0] as Map<String, dynamic>?;
     final roomsJson = results[1] as List<Map<String, dynamic>>;
     final contactsJson = results[2] as List<Map<String, dynamic>>;
+    final dirJson = results[3] as List<Map<String, dynamic>>;
 
     setState(() {
       _groupSummary ??=
@@ -193,8 +223,102 @@ class _ChatsScreenState extends State<ChatsScreen> {
       if (_knownContacts.isEmpty && contactsJson.isNotEmpty) {
         _knownContacts = contactsJson.map(DirectoryUser.fromCacheJson).toList();
       }
+      if (_pagedUsers.isEmpty && dirJson.isNotEmpty) {
+        _pagedUsers = dirJson
+            .map(DirectoryUser.fromCacheJson)
+            .where((u) => u.uid != uid)
+            .toList();
+      }
       _cacheLoaded = true;
     });
+  }
+
+  Future<void> _refreshPeople([FirestoreService? overrideFirestore]) async {
+    if (_loadingPeople) return;
+    final firestore = overrideFirestore ?? context.read<FirestoreService>();
+    final uid = widget.profile.uid;
+    setState(() {
+      _loadingPeople = true;
+      _peopleLoadFailed = false;
+    });
+    try {
+      final page = await firestore.fetchUserDirectoryPage(
+        limit: _peoplePageSize,
+        excludeUid: uid,
+      );
+      if (!mounted || widget.profile.uid != uid) return;
+      final dedup = <String, DirectoryUser>{
+        for (final u in page.users)
+          if (u.uid != uid) u.uid: u,
+      };
+      final list = dedup.values.toList()
+        ..sort(
+          (a, b) => a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()),
+        );
+      setState(() {
+        _pagedUsers = list;
+        _peopleCursor = page.lastCursor;
+        _hasMorePeople = page.hasMore;
+        _loadingPeople = false;
+        _peopleLoadFailed = false;
+      });
+      unawaited(
+        _prefs.saveCachedDirectory(
+          uid,
+          list.map((u) => u.toCacheJson()).toList(),
+        ),
+      );
+    } catch (_) {
+      if (!mounted || widget.profile.uid != uid) return;
+      setState(() {
+        _loadingPeople = false;
+        _peopleLoadFailed = true;
+      });
+    }
+  }
+
+  Future<void> _loadMorePeople() async {
+    if (_loadingPeople || _loadingMorePeople || !_hasMorePeople) return;
+    final firestore = context.read<FirestoreService>();
+    final uid = widget.profile.uid;
+    setState(() => _loadingMorePeople = true);
+    try {
+      final page = await firestore.fetchUserDirectoryPage(
+        limit: _peoplePageSize,
+        startAfter: _peopleCursor,
+        excludeUid: uid,
+      );
+      if (!mounted || widget.profile.uid != uid) return;
+      final merged = <String, DirectoryUser>{
+        for (final u in _pagedUsers) u.uid: u,
+      };
+      for (final u in page.users) {
+        if (u.uid != uid) merged[u.uid] = u;
+      }
+      final list = merged.values.toList()
+        ..sort(
+          (a, b) => a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()),
+        );
+      setState(() {
+        _pagedUsers = list;
+        _peopleCursor = page.lastCursor;
+        _hasMorePeople = page.hasMore;
+        _loadingMorePeople = false;
+        _peopleLoadFailed = false;
+      });
+      unawaited(
+        _prefs.saveCachedDirectory(
+          uid,
+          list.map((u) => u.toCacheJson()).toList(),
+        ),
+      );
+    } catch (_) {
+      if (!mounted || widget.profile.uid != uid) return;
+      setState(() {
+        _loadingMorePeople = false;
+        _peopleLoadFailed = true;
+      });
+    }
   }
 
   void _bindStreams(FirestoreService firestore) {
@@ -251,8 +375,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Future<void> _handleRefresh() async {
     final firestore = context.read<FirestoreService>();
     _bindStreams(firestore);
-    await _hydrateCache();
-    await Future<void>.delayed(const Duration(milliseconds: 350));
+    await Future.wait([
+      _hydrateCache(),
+      _refreshPeople(firestore),
+    ]);
   }
 
   void _openEditProfile() {
@@ -753,7 +879,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   decoration: InputDecoration(
                     hintText: _selectedSegment == 0
                         ? 'Search active chats...'
-                        : 'Search saved contacts...',
+                        : 'Search all users...',
                     prefixIcon: const Icon(CupertinoIcons.search, size: 18),
                     suffixIcon: _searchQuery.isNotEmpty
                         ? IconButton(
@@ -1034,73 +1160,160 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   Widget _buildPeopleList(double bottomClearance) {
-    final peers = filterKnownPeopleWithoutActiveChats(
-      myUid: widget.profile.uid,
-      rooms: _directRooms,
-      knownContacts: _knownContacts,
-      directory: _directoryCache,
-      query: _searchQuery,
-    );
+    final myUid = widget.profile.uid;
+    final byUid = <String, DirectoryUser>{};
+    for (final u in _knownContacts) {
+      if (u.uid.isNotEmpty && u.uid != myUid) byUid[u.uid] = u;
+    }
+    for (final u in _pagedUsers) {
+      if (u.uid.isNotEmpty && u.uid != myUid) byUid[u.uid] = u;
+    }
+    // Live stream fallback when cache/paged list hasn't populated yet.
+    if (byUid.isEmpty) {
+      for (final u in _directoryCache) {
+        if (u.uid.isNotEmpty && u.uid != myUid) byUid[u.uid] = u;
+      }
+    }
+
+    final q = _searchQuery.trim().toLowerCase();
+    final peers = byUid.values.where((u) {
+      if (q.isEmpty) return true;
+      return u.fullName.toLowerCase().contains(q) ||
+          u.grade.toLowerCase().contains(q) ||
+          u.board.toLowerCase().contains(q) ||
+          u.section.toLowerCase().contains(q) ||
+          u.uid.toLowerCase().contains(q);
+    }).toList()
+      ..sort(
+        (a, b) => a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()),
+      );
+
+    final showFooter = _loadingMorePeople || _hasMorePeople || _peopleLoadFailed;
+    final showInitialLoader = _loadingPeople && peers.isEmpty;
 
     return RefreshIndicator(
       onRefresh: _handleRefresh,
-      child: peers.isEmpty
+      child: showInitialLoader
           ? ListView(
-              key: const PageStorageKey('chats_people_empty'),
+              key: const PageStorageKey('chats_people_loading'),
               controller: _peopleScrollController,
               physics: const AlwaysScrollableScrollPhysics(
                 parent: BouncingScrollPhysics(),
               ),
               padding: EdgeInsets.only(bottom: bottomClearance),
-              children: [
-                ElevatedSurfaceCard(
-                  borderRadius: 22,
-                  padding: const EdgeInsets.all(22),
-                  child: Column(
-                    children: [
-                      Icon(
-                        CupertinoIcons.person_2,
-                        size: 36,
-                        color: context.glass.textTertiary,
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        _searchQuery.isEmpty
-                            ? 'No pending contacts yet'
-                            : 'No matching contacts',
-                        style: context.textStyles.titleSmall,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Only saved friends and known connections appear here — unknown public users stay hidden. Active chats move to the Chats tab automatically.',
-                        textAlign: TextAlign.center,
-                        style: context.textStyles.bodySmall,
-                      ),
-                      const SizedBox(height: 14),
-                      OutlinedButton.icon(
-                        onPressed: _showAddContactSheet,
-                        icon: const Icon(
-                          CupertinoIcons.person_badge_plus,
-                          size: 16,
-                        ),
-                        label: const Text('Add Known Contact'),
-                      ),
-                    ],
-                  ),
-                ),
+              children: const [
+                SizedBox(height: 60),
+                Center(child: CircularProgressIndicator(strokeWidth: 2.2)),
               ],
             )
-          : ListView.separated(
-              key: const PageStorageKey('chats_people_list'),
-              controller: _peopleScrollController,
-              physics: const AlwaysScrollableScrollPhysics(
-                parent: BouncingScrollPhysics(),
-              ),
-              padding: EdgeInsets.only(bottom: bottomClearance),
-              itemCount: peers.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) => _buildUserRow(peers[index]),
-            ),
+          : peers.isEmpty
+              ? ListView(
+                  key: const PageStorageKey('chats_people_empty'),
+                  controller: _peopleScrollController,
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
+                  ),
+                  padding: EdgeInsets.only(bottom: bottomClearance),
+                  children: [
+                    ElevatedSurfaceCard(
+                      borderRadius: 22,
+                      padding: const EdgeInsets.all(22),
+                      child: Column(
+                        children: [
+                          Icon(
+                            CupertinoIcons.person_2,
+                            size: 36,
+                            color: context.glass.textTertiary,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            _peopleLoadFailed
+                                ? 'Could not load users right now'
+                                : q.isEmpty
+                                    ? 'No registered users found yet'
+                                    : 'No matching users',
+                            style: context.textStyles.titleSmall,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _peopleLoadFailed
+                                ? 'Pull down or tap Reload to try again.'
+                                : q.isEmpty
+                                    ? 'Pull down to refresh the student directory.'
+                                    : 'Try another name or tap Load More to fetch additional users.',
+                            textAlign: TextAlign.center,
+                            style: context.textStyles.bodySmall,
+                          ),
+                          const SizedBox(height: 14),
+                          if (_hasMorePeople && q.isNotEmpty)
+                            FilledButton.tonalIcon(
+                              onPressed:
+                                  _loadingMorePeople ? null : _loadMorePeople,
+                              icon: const Icon(
+                                CupertinoIcons.arrow_down_circle,
+                                size: 16,
+                              ),
+                              label: const Text('Load More'),
+                            )
+                          else
+                            OutlinedButton.icon(
+                              onPressed: () => unawaited(_refreshPeople()),
+                              icon: const Icon(
+                                CupertinoIcons.arrow_2_circlepath,
+                                size: 16,
+                              ),
+                              label: const Text('Reload'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                )
+              : ListView.separated(
+                  key: const PageStorageKey('chats_people_list'),
+                  controller: _peopleScrollController,
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
+                  ),
+                  padding: EdgeInsets.only(bottom: bottomClearance),
+                  itemCount: peers.length + (showFooter ? 1 : 0),
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    if (index == peers.length) {
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 4, bottom: 8),
+                        child: Center(
+                          child: _loadingMorePeople
+                              ? const SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                  ),
+                                )
+                              : OutlinedButton.icon(
+                                  key: const ValueKey('people_load_more_btn'),
+                                  onPressed: _peopleLoadFailed
+                                      ? () => unawaited(_loadMorePeople())
+                                      : () => unawaited(_loadMorePeople()),
+                                  icon: Icon(
+                                    _peopleLoadFailed
+                                        ? CupertinoIcons.arrow_2_circlepath
+                                        : CupertinoIcons.arrow_down_circle,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    _peopleLoadFailed
+                                        ? 'Retry Load More'
+                                        : 'Load More',
+                                  ),
+                                ),
+                        ),
+                      );
+                    }
+                    return _buildUserRow(peers[index]);
+                  },
+                ),
     );
   }
 

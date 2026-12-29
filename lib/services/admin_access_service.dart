@@ -5,13 +5,15 @@ import 'package:flutter/foundation.dart';
 import '../core/constants/app_constants.dart';
 import '../models/user_profile.dart';
 
-/// Resolved capability flags for the currently signed-in account.
+/// Resolved capability flags and diagnostics for the currently signed-in account.
 class AdminAccessStatus {
   const AdminAccessStatus({
     required this.normalizedEmail,
     required this.emailVerified,
     required this.isAllowlisted,
     required this.hasAdminRole,
+    this.errorCode,
+    this.diagnosticMessage,
   });
 
   static const AdminAccessStatus denied = AdminAccessStatus(
@@ -25,8 +27,11 @@ class AdminAccessStatus {
   final bool emailVerified;
   final bool isAllowlisted;
   final bool hasAdminRole;
+  final String? errorCode;
+  final String? diagnosticMessage;
 
   bool get isAdmin => emailVerified && (isAllowlisted || hasAdminRole);
+  bool get hasError => errorCode != null;
 
   /// Only verified allowlisted/admin Gmail accounts may post in AARTAV Community.
   bool get canPostInCommunity => isAdmin;
@@ -37,7 +42,9 @@ class AdminAccessStatus {
 }
 
 /// Admin Gmail allowlist guard backed by Firestore `admins/{normalizedEmail}`
-/// with a cached read and fallback check on `users/{uid}.role == 'admin'`.
+/// with a smart cache (positive 5m, negative 15s, never caches errors),
+/// stale `emailVerified` reload recovery, and fallback check on
+/// `users/{uid}.role == 'admin'`.
 ///
 /// Always requires a normalized non-empty email AND `emailVerified == true`.
 class AdminAccessService {
@@ -48,14 +55,16 @@ class AdminAccessService {
     Future<bool> Function(String uid)? roleAdminChecker,
     String? Function()? emailProvider,
     bool Function()? emailVerifiedProvider,
-    Duration cacheTtl = const Duration(minutes: 5),
+    Duration positiveCacheTtl = const Duration(minutes: 5),
+    Duration negativeCacheTtl = const Duration(seconds: 15),
   })  : _authOverride = auth,
         _firestoreOverride = firestore,
         _allowlistChecker = allowlistChecker,
         _roleAdminChecker = roleAdminChecker,
         _emailProvider = emailProvider,
         _emailVerifiedProvider = emailVerifiedProvider,
-        _cacheTtl = cacheTtl;
+        _positiveCacheTtl = positiveCacheTtl,
+        _negativeCacheTtl = negativeCacheTtl;
 
   static final AdminAccessService instance = AdminAccessService();
 
@@ -71,7 +80,8 @@ class AdminAccessService {
   final Future<bool> Function(String uid)? _roleAdminChecker;
   final String? Function()? _emailProvider;
   final bool Function()? _emailVerifiedProvider;
-  final Duration _cacheTtl;
+  final Duration _positiveCacheTtl;
+  final Duration _negativeCacheTtl;
 
   final Map<String, _CachedAdminResult> _cache = {};
 
@@ -96,10 +106,11 @@ class AdminAccessService {
     }
   }
 
-  /// Clears cached lookups (useful on logout or unit tests).
+  /// Clears cached lookups (useful on logout, retry, or unit tests).
   void clearCache() => _cache.clear();
 
-  /// Resolves `canPostInCommunity` and `canUploadTests` for the signed-in user.
+  /// Resolves `canPostInCommunity`, `canUploadTests`, and clear diagnostics
+  /// for the signed-in user.
   Future<AdminAccessStatus> resolveAccess({
     UserProfile? profile,
     String? emailOverride,
@@ -114,6 +125,18 @@ class AdminAccessService {
       currentUser = _auth?.currentUser;
     }
 
+    // If FirebaseAuth reports unverified locally, reload once on refresh or
+    // initial check so newly verified admin Gmails are not falsely locked out.
+    if (emailVerifiedOverride == null &&
+        _emailVerifiedProvider == null &&
+        currentUser != null &&
+        !currentUser.emailVerified) {
+      try {
+        await currentUser.reload().timeout(const Duration(seconds: 3));
+        currentUser = _auth?.currentUser ?? currentUser;
+      } catch (_) {}
+    }
+
     final uid = (uidOverride ?? currentUser?.uid ?? profile?.uid ?? '').trim();
     final rawEmail = emailOverride ??
         _emailProvider?.call() ??
@@ -125,25 +148,43 @@ class AdminAccessService {
         currentUser?.emailVerified ??
         false;
 
-    if (normalizedEmail.isEmpty || !emailVerified) {
-      return AdminAccessStatus(
-        normalizedEmail: normalizedEmail,
-        emailVerified: emailVerified,
+    if (normalizedEmail.isEmpty) {
+      return const AdminAccessStatus(
+        normalizedEmail: '',
+        emailVerified: false,
         isAllowlisted: false,
         hasAdminRole: false,
+        errorCode: 'missing-email',
+        diagnosticMessage:
+            'No Gmail address found on this session. Sign out and sign in again with your verified admin Gmail.',
+      );
+    }
+
+    if (!emailVerified) {
+      return AdminAccessStatus(
+        normalizedEmail: normalizedEmail,
+        emailVerified: false,
+        isAllowlisted: false,
+        hasAdminRole: false,
+        errorCode: 'email-unverified',
+        diagnosticMessage:
+            'Verify $normalizedEmail first, then tap Retry to unlock admin controls.',
       );
     }
 
     final cacheKey = '$uid|$normalizedEmail';
     final cached = _cache[cacheKey];
-    if (!forceRefresh &&
-        cached != null &&
-        DateTime.now().difference(cached.checkedAt) < _cacheTtl) {
-      return cached.status;
+    if (!forceRefresh && cached != null) {
+      final ttl = cached.status.isAdmin ? _positiveCacheTtl : _negativeCacheTtl;
+      if (DateTime.now().difference(cached.checkedAt) < ttl) {
+        return cached.status;
+      }
     }
 
     var isAllowlisted = false;
     var hasAdminRole = false;
+    String? errorCode;
+    String? diagnosticMessage;
 
     // 1. Primary check: Firestore `admins/{normalizedEmail}` allowlist doc.
     try {
@@ -156,12 +197,24 @@ class AdminAccessService {
               .collection(adminsCollection)
               .doc(normalizedEmail)
               .get()
-              .timeout(const Duration(seconds: 4));
-          isAllowlisted = snap.exists;
+              .timeout(const Duration(seconds: 5));
+          if (snap.exists) {
+            final data = snap.data();
+            // Respect explicit active: false flag while keeping legacy empty docs valid.
+            isAllowlisted = data == null || data['active'] != false;
+          }
         }
       }
+    } on FirebaseException catch (e) {
+      errorCode = e.code;
+      diagnosticMessage = e.code == 'permission-denied'
+          ? 'Admin check blocked by Firestore rules for $normalizedEmail. Ensure rules are deployed and your Gmail is verified.'
+          : 'Could not verify admin access right now (${e.code}). Check connection and tap Retry.';
+      isAllowlisted = false;
     } catch (_) {
-      // Fail closed on network/permission errors (fallback check runs next).
+      errorCode = 'unavailable';
+      diagnosticMessage =
+          'Could not reach Firestore to verify admin access. Check internet and tap Retry.';
       isAllowlisted = false;
     }
 
@@ -169,6 +222,8 @@ class AdminAccessService {
     if (!isAllowlisted) {
       if (profile != null && profile.role.trim().toLowerCase() == 'admin') {
         hasAdminRole = true;
+        errorCode = null;
+        diagnosticMessage = null;
       } else if (uid.isNotEmpty) {
         try {
           if (_roleAdminChecker != null) {
@@ -180,12 +235,25 @@ class AdminAccessService {
                   .collection(AppConstants.usersCollection)
                   .doc(uid)
                   .get()
-                  .timeout(const Duration(seconds: 4));
-              final role = (snap.data()?['role'] as String?)?.trim().toLowerCase();
+                  .timeout(const Duration(seconds: 5));
+              final role =
+                  (snap.data()?['role'] as String?)?.trim().toLowerCase();
               hasAdminRole = role == 'admin';
             }
           }
+          if (hasAdminRole) {
+            errorCode = null;
+            diagnosticMessage = null;
+          }
+        } on FirebaseException catch (e) {
+          errorCode ??= e.code;
+          diagnosticMessage ??=
+              'Unable to confirm admin role (${e.code}). Tap Retry or request admin access.';
+          hasAdminRole = false;
         } catch (_) {
+          errorCode ??= 'unavailable';
+          diagnosticMessage ??=
+              'Could not verify admin role right now. Check connection and tap Retry.';
           hasAdminRole = false;
         }
       }
@@ -196,8 +264,15 @@ class AdminAccessService {
       emailVerified: emailVerified,
       isAllowlisted: isAllowlisted,
       hasAdminRole: hasAdminRole,
+      errorCode: errorCode,
+      diagnosticMessage: diagnosticMessage,
     );
-    _cache[cacheKey] = _CachedAdminResult(status: status, checkedAt: DateTime.now());
+
+    // NEVER cache transient/permission errors so a valid admin is never locked out.
+    if (!status.hasError) {
+      _cache[cacheKey] =
+          _CachedAdminResult(status: status, checkedAt: DateTime.now());
+    }
     return status;
   }
 

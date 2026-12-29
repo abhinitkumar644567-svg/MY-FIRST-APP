@@ -307,7 +307,10 @@ rules_version = '2';
 //
 // Collection: admins/{emailDoc}
 // Document ID: Lowercase admin Gmail/email address (managed via Console/Admin SDK only)
-// Access: get by verified matching email only | list: denied | write: denied
+// Access: get by verified matching email or admin claim | list: denied | write: denied
+//
+// Collection: community_chats/{roomId}
+// Read: authenticated users | Create/Update/Delete: isAdminGroup()
 //
 // Subcollection: community_chats/{roomId}/messages/{msgId}
 // Read: authenticated users | Create/Update/Delete: isAdminGroup()
@@ -337,6 +340,14 @@ service cloud.firestore {
              request.auth.token.admin == true;
     }
 
+    // Check that the normalized allowlist document exists and is not deactivated.
+    function isAdminEmailDocActive(emailKey) {
+      return emailKey.size() > 0 &&
+             exists(/databases/$(database)/documents/admins/$(emailKey)) &&
+             (!('active' in get(/databases/$(database)/documents/admins/$(emailKey)).data) ||
+              get(/databases/$(database)/documents/admins/$(emailKey)).data.active == true);
+    }
+
     // Check if the caller's verified email is in the read-only admins allowlist.
     function isAdminEmailAllowlisted() {
       return isAuthenticated() &&
@@ -344,7 +355,7 @@ service cloud.firestore {
              request.auth.token.email is string &&
              'email_verified' in request.auth.token &&
              request.auth.token.email_verified == true &&
-             exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
+             isAdminEmailDocActive(request.auth.token.email.trim().lower());
     }
 
     // Fallback check against users/{uid}.role == 'admin' for verified emails.
@@ -354,6 +365,7 @@ service cloud.firestore {
              'email_verified' in request.auth.token &&
              request.auth.token.email_verified == true &&
              exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             'role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
@@ -1439,12 +1451,14 @@ service cloud.firestore {
     // ===============================================================
 
     match /admins/{emailDoc} {
-      allow get: if isAuthenticated() &&
-                    'email' in request.auth.token &&
-                    request.auth.token.email is string &&
-                    'email_verified' in request.auth.token &&
-                    request.auth.token.email_verified == true &&
-                    request.auth.token.email.lower() == emailDoc.lower();
+      allow get: if (isAuthenticated() &&
+                     'email' in request.auth.token &&
+                     request.auth.token.email is string &&
+                     'email_verified' in request.auth.token &&
+                     request.auth.token.email_verified == true &&
+                     request.auth.token.email.trim().lower().size() > 0 &&
+                     request.auth.token.email.trim().lower() == emailDoc.lower()) ||
+                    isAdmin();
       allow list: if false;
       allow write: if false;
     }
@@ -1453,9 +1467,14 @@ service cloud.firestore {
     // Global AARTAV Group Chat & Community Chats
     // ===============================================================
 
-    match /community_chats/{roomId}/messages/{msgId} {
+    match /community_chats/{roomId} {
       allow read: if isAuthenticated();
       allow create, update, delete: if isAdminGroup();
+
+      match /messages/{msgId} {
+        allow read: if isAuthenticated();
+        allow create, update, delete: if isAdminGroup();
+      }
     }
 
     match /groupChats/{roomId} {

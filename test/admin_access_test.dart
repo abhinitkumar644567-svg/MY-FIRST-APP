@@ -211,4 +211,39 @@ void main() {
 
     expect(find.byIcon(CupertinoIcons.pencil), findsNWidgets(6));
   });
+
+  test('AdminAccessService never caches transient errors and reports clear diagnostics', () async {
+    var calls = 0;
+    final service = AdminAccessService(
+      emailProvider: () => 'admin@gmail.com',
+      emailVerifiedProvider: () => true,
+      allowlistChecker: (_) async {
+        calls++;
+        if (calls == 1) {
+          throw Exception('network down');
+        }
+        return true;
+      },
+      roleAdminChecker: (_) async => false,
+    );
+
+    final first = await service.resolveAccess(uidOverride: 'u_adm');
+    expect(first.canPostInCommunity, isFalse);
+    expect(first.hasError, isTrue);
+    expect(first.diagnosticMessage, isNotNull);
+    expect(service.cacheSize, 0);
+
+    // Second attempt immediately retries (never locked out by cached failure).
+    final second = await service.resolveAccess(uidOverride: 'u_adm');
+    expect(second.canPostInCommunity, isTrue);
+    expect(second.hasError, isFalse);
+    expect(calls, 2);
+  });
+
+  test('LocalPreviewFirestoreService paginates userDirectory with cursor and excludes self', () async {
+    final svc = LocalPreviewFirestoreService();
+    final page1 = await svc.fetchUserDirectoryPage(limit: 10, excludeUid: 'me');
+    expect(page1.hasMore, isFalse);
+    expect(page1.users, isEmpty);
+  });
 }

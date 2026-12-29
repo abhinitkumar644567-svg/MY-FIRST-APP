@@ -335,4 +335,33 @@ class LocalPrefsService {
     list.removeWhere((m) => m['uid'] == peerUid);
     await saveKnownContacts(uid, list);
   }
+
+  static const _cachedDirectoryPrefix = 'aartav_cached_directory_';
+
+  Future<void> saveCachedDirectory(
+    String uid,
+    List<Map<String, dynamic>> usersJson,
+  ) async {
+    final prefs = await _prefs();
+    await prefs.setString(
+      '$_cachedDirectoryPrefix$uid',
+      jsonEncode(usersJson.take(200).toList()),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> getCachedDirectory(String uid) async {
+    final prefs = await _prefs();
+    final raw = prefs.getString('$_cachedDirectoryPrefix$uid');
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
 }

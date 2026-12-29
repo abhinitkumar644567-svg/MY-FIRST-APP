@@ -61,6 +61,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
   DailyActivityLog? _todayLog;
   bool _loading = true;
   bool _canUploadTests = false;
+  AdminAccessStatus? _adminStatus;
 
   @override
   void initState() {
@@ -70,9 +71,12 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
     _loadData();
   }
 
-  Future<void> _loadData() async {
+  Future<void> _loadData({bool forceRefresh = false}) async {
     final subjects = await _repo.loadSubjects(widget.uid);
-    final canUpload = await _adminAccess.canUploadTests(uidOverride: widget.uid);
+    final status = await _adminAccess.resolveAccess(
+      uidOverride: widget.uid,
+      forceRefresh: forceRefresh,
+    );
     final counts = <String, int>{};
     await Future.wait(
       subjects.map((sub) async {
@@ -84,7 +88,8 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
     if (!mounted) return;
     setState(() {
       _subjects = subjects;
-      _canUploadTests = canUpload;
+      _adminStatus = status;
+      _canUploadTests = status.canUploadTests;
       _filledCounts
         ..clear()
         ..addAll(counts);
@@ -242,7 +247,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
                     ),
                     IconButton(
                       tooltip: 'Refresh',
-                      onPressed: _loadData,
+                      onPressed: () => _loadData(forceRefresh: true),
                       icon: const Icon(CupertinoIcons.arrow_2_circlepath),
                     ),
                   ],
@@ -254,13 +259,47 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
                         child: CircularProgressIndicator(strokeWidth: 2.2),
                       )
                     : RefreshIndicator(
-                        onRefresh: _loadData,
+                        onRefresh: () => _loadData(forceRefresh: true),
                         child: ListView(
                           physics: const AlwaysScrollableScrollPhysics(
                             parent: BouncingScrollPhysics(),
                           ),
                           padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
                           children: [
+                            if (!_canUploadTests &&
+                                (_adminStatus?.hasError ?? false)) ...[
+                              GlassSurface(
+                                key: const ValueKey('cuet_admin_error_banner'),
+                                borderRadius: 18,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      CupertinoIcons.exclamationmark_circle,
+                                      size: 18,
+                                      color: context.colors.primary,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        _adminStatus?.diagnosticMessage ??
+                                            'Could not verify admin access.',
+                                        style: context.textStyles.bodySmall,
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () =>
+                                          _loadData(forceRefresh: true),
+                                      child: const Text('Retry'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
                             if (showToday) ...[
                               GlassSurface(
                                 borderRadius: 20,

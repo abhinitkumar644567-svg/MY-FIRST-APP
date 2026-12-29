@@ -124,6 +124,37 @@ class LocalPreviewFirestoreService implements FirestoreService {
   }
 
   @override
+  Future<DirectoryPage> fetchUserDirectoryPage({
+    int limit = 20,
+    Object? startAfter,
+    String? excludeUid,
+  }) async {
+    final sorted = List<DirectoryUser>.from(_directory)
+      ..removeWhere(
+        (u) =>
+            u.accountStatus != 'active' ||
+            (excludeUid != null && u.uid == excludeUid),
+      )
+      ..sort(
+        (a, b) => a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()),
+      );
+    final offset = startAfter is int ? startAfter : 0;
+    if (offset >= sorted.length) {
+      return DirectoryPage(
+        users: const [],
+        lastCursor: offset,
+        hasMore: false,
+      );
+    }
+    final end = (offset + limit.clamp(1, 50)).clamp(0, sorted.length);
+    return DirectoryPage(
+      users: sorted.sublist(offset, end),
+      lastCursor: end,
+      hasMore: end < sorted.length,
+    );
+  }
+
+  @override
   Stream<List<DirectChatRoom>> streamDirectChats(String uid) async* {
     List<DirectChatRoom> list() => _directRooms.values.toList()
       ..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));

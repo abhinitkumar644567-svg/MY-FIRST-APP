@@ -8,6 +8,19 @@ import '../models/leaderboard_models.dart';
 import '../models/study_models.dart';
 import '../models/user_profile.dart';
 
+/// One cursor-paginated batch of non-PII registered users from `userDirectory`.
+class DirectoryPage {
+  const DirectoryPage({
+    required this.users,
+    required this.lastCursor,
+    required this.hasMore,
+  });
+
+  final List<DirectoryUser> users;
+  final Object? lastCursor;
+  final bool hasMore;
+}
+
 /// Encapsulates all Cloud Firestore reads, streams, and permitted mutations.
 class FirestoreService {
   FirestoreService({FirebaseFirestore? firestore})
@@ -143,6 +156,40 @@ class FirestoreService {
         );
       return list;
     });
+  }
+
+  /// Fetches one paginated batch of registered non-PII users from
+  /// `userDirectory` using cursor-based pagination (`limit` + `startAfterDocument`).
+  /// Private fields (`phone`, `email`) remain strictly isolated in `users/{uid}`.
+  Future<DirectoryPage> fetchUserDirectoryPage({
+    int limit = 20,
+    Object? startAfter,
+    String? excludeUid,
+  }) async {
+    final safeLimit = limit.clamp(1, 50);
+    Query<Map<String, dynamic>> query = _db
+        .collection(AppConstants.userDirectoryCollection)
+        .orderBy('fullName')
+        .limit(safeLimit + 1);
+
+    if (startAfter is DocumentSnapshot<Map<String, dynamic>>) {
+      query = query.startAfterDocument(startAfter);
+    }
+
+    final snap = await query.get().timeout(const Duration(seconds: 8));
+    final hasMore = snap.docs.length > safeLimit;
+    final pageDocs = hasMore ? snap.docs.sublist(0, safeLimit) : snap.docs;
+    final users = pageDocs
+        .map(DirectoryUser.fromFirestore)
+        .where((u) => u.accountStatus == 'active')
+        .where((u) => excludeUid == null || u.uid != excludeUid)
+        .toList();
+
+    return DirectoryPage(
+      users: users,
+      lastCursor: pageDocs.isNotEmpty ? pageDocs.last : startAfter,
+      hasMore: hasMore,
+    );
   }
 
   Stream<List<DirectChatRoom>> streamDirectChats(String uid) {
