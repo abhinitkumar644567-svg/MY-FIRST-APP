@@ -12,6 +12,7 @@ import '../../../core/widgets/glass_surface.dart';
 import '../../../models/chat_models.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
+import '../../../services/admin_access_service.dart';
 import '../../../services/firestore_service.dart';
 import '../../../services/push_notification_service.dart';
 import '../../../services/send_sound_service.dart';
@@ -33,11 +34,13 @@ class ChatRoomScreen extends StatefulWidget {
     required this.peerUid,
     required this.peerName,
     this.peerGrade = '',
-  }) : isGroup = false;
+  })  : isGroup = false,
+        adminAccessService = null;
 
   const ChatRoomScreen.group({
     super.key,
     required this.me,
+    this.adminAccessService,
   })  : isGroup = true,
         chatId = AppConstants.globalGroupRoomId,
         peerUid = '',
@@ -50,6 +53,7 @@ class ChatRoomScreen extends StatefulWidget {
   final String peerUid;
   final String peerName;
   final String peerGrade;
+  final AdminAccessService? adminAccessService;
 
   @override
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
@@ -66,6 +70,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _showJumpToLatest = false;
   bool _scrollQueued = false;
   int _lastSeenCount = 0;
+  bool _canPostInCommunity = true;
+  bool _checkingAdmin = false;
 
   static const _quickEmojis = [
     '👍', '❤️', '😂', '🙏', '🔥', '👏', '✨', '📚',
@@ -82,12 +88,28 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ? firestore.streamGroupMessages()
         : firestore.streamDirectMessages(widget.chatId);
     _scrollController.addListener(_handleScroll);
+    if (widget.isGroup) {
+      // Fail-closed until verified against admins/{email} or role fallback.
+      _canPostInCommunity = false;
+      _checkingAdmin = true;
+      unawaited(_resolveCommunityPostingAccess());
+    }
     try {
       _pushService = context.read<PushNotificationService>();
       _pushService?.setActiveChat(widget.chatId);
     } on ProviderNotFoundException {
       // Safe no-op in isolated widget tests without PushNotificationService.
     }
+  }
+
+  Future<void> _resolveCommunityPostingAccess() async {
+    final service = widget.adminAccessService ?? AdminAccessService.instance;
+    final allowed = await service.canPostInCommunity(profile: widget.me);
+    if (!mounted) return;
+    setState(() {
+      _canPostInCommunity = allowed;
+      _checkingAdmin = false;
+    });
   }
 
   void _handleScroll() {
@@ -112,6 +134,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _send([String? overrideText]) async {
+    if (widget.isGroup && !_canPostInCommunity) {
+      AppNotifier.showOnce(
+        context,
+        key: 'community_admin_only',
+        duration: AppNotifier.actionDuration,
+        message: AdminAccessService.communityRestrictedMessageHi,
+      );
+      return;
+    }
     if (!widget.me.hasValidPhone) {
       AppNotifier.showOnce(
         context,
@@ -962,65 +993,102 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   ],
                 ),
               ),
-              // Keyboard-safe WhatsApp-style composer with Emoji + Share Note
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
-                child: GlassSurface(
-                  borderRadius: 26,
-                  padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Emoji',
-                        onPressed: _showEmojiSheet,
-                        icon: Icon(
-                          CupertinoIcons.smiley,
-                          size: 20,
+              // Keyboard-safe WhatsApp-style composer (Admin-only in AARTAV Community)
+              if (widget.isGroup && !_canPostInCommunity)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+                  child: GlassSurface(
+                    key: const ValueKey('community_readonly_banner'),
+                    borderRadius: 20,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _checkingAdmin
+                              ? CupertinoIcons.clock
+                              : CupertinoIcons.lock_fill,
+                          size: 16,
                           color: context.glass.textSecondary,
                         ),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: _messageController,
-                          minLines: 1,
-                          maxLines: 4,
-                          textCapitalization: TextCapitalization.sentences,
-                          textInputAction: TextInputAction.send,
-                          onSubmitted: (_) => _send(),
-                          decoration: const InputDecoration(
-                            hintText: 'Message...',
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            fillColor: Colors.transparent,
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 10,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _checkingAdmin
+                                ? 'अनुमति की जाँच हो रही है...'
+                                : AdminAccessService
+                                    .communityRestrictedMessageHi,
+                            style: context.textStyles.bodySmall?.copyWith(
+                              color: context.colors.onSurface,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        tooltip: 'Share study note',
-                        onPressed: _showShareNoteSheet,
-                        icon: Icon(
-                          CupertinoIcons.paperclip,
-                          size: 19,
-                          color: context.glass.textSecondary,
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+                  child: GlassSurface(
+                    borderRadius: 26,
+                    padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Emoji',
+                          onPressed: _showEmojiSheet,
+                          icon: Icon(
+                            CupertinoIcons.smiley,
+                            size: 20,
+                            color: context.glass.textSecondary,
+                          ),
                         ),
-                      ),
-                      IconButton.filled(
-                        onPressed: _send,
-                        style: IconButton.styleFrom(
-                          backgroundColor: context.colors.primary,
-                          foregroundColor: Colors.white,
+                        Expanded(
+                          child: TextField(
+                            controller: _messageController,
+                            minLines: 1,
+                            maxLines: 4,
+                            textCapitalization: TextCapitalization.sentences,
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => _send(),
+                            decoration: const InputDecoration(
+                              hintText: 'Message...',
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              fillColor: Colors.transparent,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 10,
+                              ),
+                            ),
+                          ),
                         ),
-                        icon: const Icon(CupertinoIcons.arrow_up, size: 18),
-                      ),
-                    ],
+                        IconButton(
+                          tooltip: 'Share study note',
+                          onPressed: _showShareNoteSheet,
+                          icon: Icon(
+                            CupertinoIcons.paperclip,
+                            size: 19,
+                            color: context.glass.textSecondary,
+                          ),
+                        ),
+                        IconButton.filled(
+                          onPressed: _send,
+                          style: IconButton.styleFrom(
+                            backgroundColor: context.colors.primary,
+                            foregroundColor: Colors.white,
+                          ),
+                          icon: const Icon(CupertinoIcons.arrow_up, size: 18),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
           ),

@@ -69,6 +69,7 @@ rules_version = '2';
 //
 // Collection: groupChats/{roomId}
 // Document ID: Global community room ('main') or admin-managed room ID
+// Read: authenticated users | Create/Update: isAdminGroup() | Delete: verified admin claim
 // Fields:
 //   - title: string (required, 1..120 chars)
 //   - lastMessage: string (required, 0..2000 chars)
@@ -76,8 +77,8 @@ rules_version = '2';
 //   - lastMessageAt: timestamp (required, must equal request.time)
 //
 // Subcollection: groupChats/{roomId}/messages/{messageId}
-// Document ID: Auto-generated message ID (sender/admin may soft-delete for everyone or hard-delete;
-//              authenticated users may toggle only their own UID in deletedFor)
+// Document ID: Auto-generated message ID (isAdminGroup() may create, soft-delete for everyone,
+//              or hard-delete; authenticated users may toggle only their own UID in deletedFor)
 // Fields:
 //   - senderId: string (required, immutable, must equal request.auth.uid on create)
 //   - senderName: string (required, immutable, 1..120 chars)
@@ -176,7 +177,7 @@ rules_version = '2';
 //   - updatedAt: timestamp (required, must equal request.time)
 //
 // Collection: tests/{testId}
-// Read: authenticated users | Write: verified admin custom claim only
+// Read: authenticated users | Write: isAdminGroup()
 // Fields:
 //   - title: string (required, 1..200 chars)
 //   - subjectId: string (required, 1..100 chars)
@@ -270,14 +271,14 @@ rules_version = '2';
 //   - order: int (optional, 0..500)
 //
 // Collection: cuetConfig/{configId}
-// Read: authenticated users | Write: verified admin custom claim only
+// Read: authenticated users | Write: isAdminGroup()
 // Fields (at least one of title or subjects required):
 //   - title: string (optional, 1..200 chars)
 //   - subjects: list (optional, <= 12 items, elements must be maps)
 //   - updatedAt: timestamp (optional)
 //
 // Collection: cuetSubjects/{subjectId}
-// Read: authenticated users | Write: verified admin custom claim only
+// Read: authenticated users | Write: isAdminGroup()
 // Fields:
 //   - id: string (optional, 1..100 chars, must equal path {subjectId} if present)
 //   - name: string (required, 1..120 chars)
@@ -290,7 +291,7 @@ rules_version = '2';
 //   - updatedAt: timestamp (optional)
 //
 // Subcollection: cuetSubjects/{subjectId}/tests/{testId}
-// Read: authenticated users | Write: verified admin custom claim only
+// Read: authenticated users | Write: isAdminGroup()
 // Fields:
 //   - id: string (optional, 1..128 chars)
 //   - title: string (required, 1..200 chars)
@@ -303,6 +304,16 @@ rules_version = '2';
 //   - questions: list (optional, <= 300 items, elements must be maps)
 //   - isActive: bool (optional)
 //   - updatedAt: timestamp (optional)
+//
+// Collection: admins/{emailDoc}
+// Document ID: Lowercase admin Gmail/email address (managed via Console/Admin SDK only)
+// Access: get by verified matching email only | list: denied | write: denied
+//
+// Subcollection: community_chats/{roomId}/messages/{msgId}
+// Read: authenticated users | Create/Update/Delete: isAdminGroup()
+//
+// Collection: cuet_tests/{docId}
+// Read: authenticated users | Create/Update/Delete: isAdminGroup()
 //
 // ===============================================================
 
@@ -324,6 +335,31 @@ service cloud.firestore {
       return isAuthenticated() &&
              'admin' in request.auth.token &&
              request.auth.token.admin == true;
+    }
+
+    // Check if the caller's verified email is in the read-only admins allowlist.
+    function isAdminEmailAllowlisted() {
+      return isAuthenticated() &&
+             'email' in request.auth.token &&
+             request.auth.token.email is string &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
+    }
+
+    // Fallback check against users/{uid}.role == 'admin' for verified emails.
+    // users/{uid}.role defaults to 'student' on create and is immutable for non-admin owners.
+    function isAdminRoleDoc() {
+      return isAuthenticated() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Unified admin guard for admin-managed community chats and test/CUET collections.
+    function isAdminGroup() {
+      return isAdmin() || isAdminEmailAllowlisted() || isAdminRoleDoc();
     }
 
     // Check if the signed-in user owns the path scoped by {uid}.
@@ -1399,29 +1435,47 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // Global AARTAV Group Chat
+    // Admin Email Allowlist (Console/Admin SDK managed; read-only)
     // ===============================================================
+
+    match /admins/{emailDoc} {
+      allow get: if isAuthenticated() &&
+                    'email' in request.auth.token &&
+                    request.auth.token.email is string &&
+                    'email_verified' in request.auth.token &&
+                    request.auth.token.email_verified == true &&
+                    request.auth.token.email.lower() == emailDoc.lower();
+      allow list: if false;
+      allow write: if false;
+    }
+
+    // ===============================================================
+    // Global AARTAV Group Chat & Community Chats
+    // ===============================================================
+
+    match /community_chats/{roomId}/messages/{msgId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isAdminGroup();
+    }
 
     match /groupChats/{roomId} {
       allow read: if isAuthenticated();
-      allow create, update: if ((isAuthenticated() && roomId == 'main') || isAdmin()) &&
-                               isValidGroupChat(request.resource.data);
+      allow create, update: if isAdminGroup() && isValidGroupChat(request.resource.data);
       allow delete: if isAdmin();
 
       match /messages/{messageId} {
         allow read: if isAuthenticated();
-        allow create: if isAuthenticated() &&
+        allow create: if isAdminGroup() &&
                          (roomId == 'main' ||
-                          isAdmin() ||
+                          isAdminGroup() ||
                           exists(/databases/$(database)/documents/groupChats/$(roomId))) &&
                          isValidChatMessage(request.resource.data);
         allow update: if isAuthenticated() && (
-          ((resource.data.senderId == request.auth.uid || isAdmin()) &&
+          (isAdminGroup() &&
            isValidChatMessageDeleteForEveryone(request.resource.data, resource.data)) ||
           isValidChatMessageDeleteForMe(request.resource.data, resource.data)
         );
-        allow delete: if (isAuthenticated() && resource.data.senderId == request.auth.uid) ||
-                         isAdmin();
+        allow delete: if isAdminGroup();
       }
     }
 
@@ -1431,8 +1485,8 @@ service cloud.firestore {
 
     match /tests/{testId} {
       allow read: if isAuthenticated();
-      allow create, update: if isAdmin() && isValidTest(request.resource.data);
-      allow delete: if isAdmin();
+      allow create, update: if isAdminGroup() && isValidTest(request.resource.data);
+      allow delete: if isAdminGroup();
     }
 
     match /announcements/{announcementId} {
@@ -1478,21 +1532,26 @@ service cloud.firestore {
       }
     }
 
+    match /cuet_tests/{docId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isAdminGroup();
+    }
+
     match /cuetConfig/{configId} {
       allow read: if isAuthenticated();
-      allow create, update: if isAdmin() && isValidCuetConfig(request.resource.data);
-      allow delete: if isAdmin();
+      allow create, update: if isAdminGroup() && isValidCuetConfig(request.resource.data);
+      allow delete: if isAdminGroup();
     }
 
     match /cuetSubjects/{subjectId} {
       allow read: if isAuthenticated();
-      allow create, update: if isAdmin() && isValidCuetSubject(request.resource.data, subjectId);
-      allow delete: if isAdmin();
+      allow create, update: if isAdminGroup() && isValidCuetSubject(request.resource.data, subjectId);
+      allow delete: if isAdminGroup();
 
       match /tests/{testId} {
         allow read: if isAuthenticated();
-        allow create, update: if isAdmin() && isValidCuetTest(request.resource.data, subjectId);
-        allow delete: if isAdmin();
+        allow create, update: if isAdminGroup() && isValidCuetTest(request.resource.data, subjectId);
+        allow delete: if isAdminGroup();
       }
     }
 

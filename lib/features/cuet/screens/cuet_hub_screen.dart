@@ -9,6 +9,7 @@ import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../models/mock_test_models.dart';
+import '../../../services/admin_access_service.dart';
 import '../../../services/cuet_mock_test_repository.dart';
 import '../../../services/points_queue_service.dart';
 import 'mock_test_runner_screen.dart';
@@ -40,11 +41,13 @@ class CuetHubScreen extends StatefulWidget {
     required this.uid,
     this.repository,
     this.pointsQueue = const PointsQueueService(),
+    this.adminAccessService,
   });
 
   final String uid;
   final CuetMockTestRepository? repository;
   final PointsQueueService pointsQueue;
+  final AdminAccessService? adminAccessService;
 
   @override
   State<CuetHubScreen> createState() => _CuetHubScreenState();
@@ -52,20 +55,24 @@ class CuetHubScreen extends StatefulWidget {
 
 class _CuetHubScreenState extends State<CuetHubScreen> {
   late final CuetMockTestRepository _repo;
+  late final AdminAccessService _adminAccess;
   List<CuetSubjectConfig> _subjects = CuetSubjectConfig.defaults;
   final Map<String, int> _filledCounts = {};
   DailyActivityLog? _todayLog;
   bool _loading = true;
+  bool _canUploadTests = false;
 
   @override
   void initState() {
     super.initState();
     _repo = widget.repository ?? CuetMockTestRepository();
+    _adminAccess = widget.adminAccessService ?? AdminAccessService.instance;
     _loadData();
   }
 
   Future<void> _loadData() async {
     final subjects = await _repo.loadSubjects(widget.uid);
+    final canUpload = await _adminAccess.canUploadTests(uidOverride: widget.uid);
     final counts = <String, int>{};
     await Future.wait(
       subjects.map((sub) async {
@@ -77,6 +84,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
     if (!mounted) return;
     setState(() {
       _subjects = subjects;
+      _canUploadTests = canUpload;
       _filledCounts
         ..clear()
         ..addAll(counts);
@@ -86,6 +94,15 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
   }
 
   Future<void> _editSubject(CuetSubjectConfig subject) async {
+    if (!_canUploadTests) {
+      AppNotifier.showOnce(
+        context,
+        key: 'cuet_admin_only',
+        duration: AppNotifier.actionDuration,
+        message: AdminAccessService.testUploadRestrictedMessageHi,
+      );
+      return;
+    }
     final nameCtrl = TextEditingController(text: subject.name);
     final descCtrl = TextEditingController(text: subject.description);
     var slotCount = subject.clampedSlotCount;
@@ -303,6 +320,9 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
                                               subject: subject,
                                               repository: _repo,
                                               pointsQueue: widget.pointsQueue,
+                                              adminAccessService: _adminAccess,
+                                              initialCanUploadTests:
+                                                  _canUploadTests,
                                             ),
                                           ),
                                         );
@@ -338,22 +358,23 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
                                                   ),
                                                 ),
                                                 const Spacer(),
-                                                InkWell(
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
-                                                  onTap: () =>
-                                                      _editSubject(subject),
-                                                  child: Padding(
-                                                    padding:
-                                                        const EdgeInsets.all(6),
-                                                    child: Icon(
-                                                      CupertinoIcons.pencil,
-                                                      size: 15,
-                                                      color: context
-                                                          .glass.textSecondary,
+                                                if (_canUploadTests)
+                                                  InkWell(
+                                                    borderRadius:
+                                                        BorderRadius.circular(10),
+                                                    onTap: () =>
+                                                        _editSubject(subject),
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.all(6),
+                                                      child: Icon(
+                                                        CupertinoIcons.pencil,
+                                                        size: 15,
+                                                        color: context.glass
+                                                            .textSecondary,
+                                                      ),
                                                     ),
                                                   ),
-                                                ),
                                               ],
                                             ),
                                             const SizedBox(height: 12),
@@ -421,12 +442,16 @@ class CuetSubjectSlotsScreen extends StatefulWidget {
     required this.subject,
     this.repository,
     this.pointsQueue = const PointsQueueService(),
+    this.adminAccessService,
+    this.initialCanUploadTests = false,
   });
 
   final String uid;
   final CuetSubjectConfig subject;
   final CuetMockTestRepository? repository;
   final PointsQueueService pointsQueue;
+  final AdminAccessService? adminAccessService;
+  final bool initialCanUploadTests;
 
   @override
   State<CuetSubjectSlotsScreen> createState() => _CuetSubjectSlotsScreenState();
@@ -434,13 +459,17 @@ class CuetSubjectSlotsScreen extends StatefulWidget {
 
 class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
   late final CuetMockTestRepository _repo;
+  late final AdminAccessService _adminAccess;
   List<CuetTestSlot> _slots = const [];
   bool _loading = true;
+  late bool _canUploadTests;
 
   @override
   void initState() {
     super.initState();
     _repo = widget.repository ?? CuetMockTestRepository();
+    _adminAccess = widget.adminAccessService ?? AdminAccessService.instance;
+    _canUploadTests = widget.initialCanUploadTests;
     _loadSlots();
   }
 
@@ -449,14 +478,25 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
       uid: widget.uid,
       subject: widget.subject,
     );
+    final canUpload = await _adminAccess.canUploadTests(uidOverride: widget.uid);
     if (!mounted) return;
     setState(() {
       _slots = slots;
+      _canUploadTests = canUpload;
       _loading = false;
     });
   }
 
   Future<void> _openImportSheet(CuetTestSlot slot) async {
+    if (!_canUploadTests) {
+      AppNotifier.showOnce(
+        context,
+        key: 'cuet_upload_admin_only',
+        duration: AppNotifier.actionDuration,
+        message: AdminAccessService.testUploadRestrictedMessageHi,
+      );
+      return;
+    }
     final titleCtrl = TextEditingController(
       text: slot.mockTest?.title ?? slot.label,
     );
@@ -676,6 +716,15 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
   }
 
   Future<void> _deleteSlotTest(CuetTestSlot slot) async {
+    if (!_canUploadTests) {
+      AppNotifier.showOnce(
+        context,
+        key: 'cuet_delete_admin_only',
+        duration: AppNotifier.actionDuration,
+        message: AdminAccessService.testUploadRestrictedMessageHi,
+      );
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dlgCtx) => AlertDialog(
@@ -761,7 +810,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                             style: context.textStyles.headlineMedium,
                           ),
                           Text(
-                            '${widget.subject.clampedSlotCount} editable slots · 60 min each',
+                            '${widget.subject.clampedSlotCount} ${_canUploadTests ? 'editable slots' : 'mock test slots'} · 60 min each',
                             style: context.textStyles.labelSmall,
                           ),
                         ],
@@ -848,7 +897,9 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                                           Text(
                                             ready
                                                 ? '${slot.questionCount > 0 ? '${slot.questionCount} Qs · ' : ''}60 min${slot.completed && slot.bestScore != null ? ' · Best ${slot.bestScore}/${slot.bestTotal}' : ''}'
-                                                : 'Empty slot · Tap to import JSON',
+                                                : (_canUploadTests
+                                                    ? 'Empty slot · Tap to import JSON'
+                                                    : 'Empty slot · Coming soon'),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style:
@@ -857,7 +908,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                                         ],
                                       ),
                                     ),
-                                    if (ready)
+                                    if (ready && _canUploadTests)
                                       PopupMenuButton<String>(
                                         icon: Icon(
                                           CupertinoIcons.ellipsis_vertical,
@@ -882,7 +933,13 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                                           ),
                                         ],
                                       )
-                                    else
+                                    else if (ready)
+                                      Icon(
+                                        CupertinoIcons.chevron_right,
+                                        size: 16,
+                                        color: context.glass.textTertiary,
+                                      )
+                                    else if (_canUploadTests)
                                       Icon(
                                         CupertinoIcons.plus_circle,
                                         size: 20,
