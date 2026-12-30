@@ -158,11 +158,20 @@ abstract final class AppStrings {
     'study.notes': 'Notes',
     'study.interactiveLabs': 'Interactive Labs',
     'study.interactiveLabsSub': 'Simulations & step-by-step derivations',
-    'study.cuetTestsSub': '6 subjects · 60-min mock tests',
+    'study.cuetTestsSub': '7 subjects incl. GAT · 60-min mock tests',
+    'study.class12Tests': 'Class 12th Tests',
+    'study.class12TestsSub': '6 subjects · 60-min mock tests',
     'study.chaptersCompleted': '{done} of {total} chapters completed',
 
     // CUET JSON Uploader
     'cuet.importJson': 'Import JSON',
+    'cuet.uploadFolder': 'Upload Folder / Batch JSONs',
+    'cuet.uploadFolderShort': 'Folder Upload',
+    'cuet.selectFolder': 'Select Folder',
+    'cuet.selectMultipleFiles': 'Select Multiple JSONs',
+    'cuet.folderSubtitle':
+        'Auto-detects exam, subject & folder. Invalid files are skipped without aborting valid uploads.',
+    'cuet.uploadBatchButton': 'Upload {count} Valid File(s)',
     'cuet.importTitle': 'Import CUET JSON Batch',
     'cuet.appendTitle': 'Append Questions to Set',
     'cuet.importSub':
@@ -465,11 +474,20 @@ abstract final class AppStrings {
     'study.notes': 'नोट्स',
     'study.interactiveLabs': 'इंटरैक्टिव लैब्स',
     'study.interactiveLabsSub': 'सिमुलेशन और चरण-दर-चरण व्युत्पत्तियाँ',
-    'study.cuetTestsSub': '6 विषय · 60 मिनट के मॉक टेस्ट',
+    'study.cuetTestsSub': 'GAT सहित 7 विषय · 60 मिनट के मॉक टेस्ट',
+    'study.class12Tests': 'कक्षा 12 टेस्ट',
+    'study.class12TestsSub': '6 विषय · 60 मिनट के मॉक टेस्ट',
     'study.chaptersCompleted': '{total} में से {done} अध्याय पूरे',
 
     // CUET JSON Uploader
     'cuet.importJson': 'JSON जोड़ें',
+    'cuet.uploadFolder': 'फ़ोल्डर / बैच JSON अपलोड',
+    'cuet.uploadFolderShort': 'फ़ोल्डर अपलोड',
+    'cuet.selectFolder': 'फ़ोल्डर चुनें',
+    'cuet.selectMultipleFiles': 'कई JSON फ़ाइलें चुनें',
+    'cuet.folderSubtitle':
+        'परीक्षा, विषय और फ़ोल्डर अपने-आप पहचानता है। अमान्य फ़ाइलें बिना बाकी अपलोड रोके छोड़ दी जाती हैं।',
+    'cuet.uploadBatchButton': '{count} सही फ़ाइलें अपलोड करें',
     'cuet.importTitle': 'CUET JSON बैच अपलोड करें',
     'cuet.appendTitle': 'मौजूदा सेट में प्रश्न जोड़ें',
     'cuet.importSub':

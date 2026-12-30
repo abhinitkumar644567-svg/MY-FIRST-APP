@@ -362,6 +362,7 @@ rules_version = '2';
 //   - subjectId: string (optional, 1..100 chars)
 //   - subject: string (optional, 1..100 chars)
 //   - chapter: string (optional, 0..200 chars)
+//   - folderName: string (optional, 0..200 chars)
 //   - description: string (optional, 0..2000 chars)
 //   - exam: string (optional, 1..60 chars)
 //   - examType: string (optional, 1..60 chars)
@@ -1036,6 +1037,7 @@ service cloud.firestore {
         'exam',
         'examType',
         'chapter',
+        'folderName',
         'order',
         'slotNumber',
         'totalQuestions',
@@ -1068,6 +1070,7 @@ service cloud.firestore {
              isValidOptionalString(data, 'exam', 1, 60) &&
              isValidOptionalString(data, 'examType', 1, 60) &&
              isValidOptionalString(data, 'chapter', 0, 200) &&
+             isValidOptionalString(data, 'folderName', 0, 200) &&
              (!('order' in data) || isValidIntRange(data.order, 0, 500)) &&
              (!('slotNumber' in data) || isValidIntRange(data.slotNumber, 1, 50)) &&
              (!('totalQuestions' in data) || isValidIntRange(data.totalQuestions, 0, 5000)) &&
@@ -1329,6 +1332,7 @@ service cloud.firestore {
         'subject',
         'examType',
         'chapter',
+        'folderName',
         'order',
         'durationMinutes',
         'totalMarks'
@@ -1358,6 +1362,7 @@ service cloud.firestore {
              isValidOptionalString(data, 'subject', 1, 100) &&
              isValidOptionalString(data, 'examType', 1, 60) &&
              isValidOptionalString(data, 'chapter', 0, 200) &&
+             isValidOptionalString(data, 'folderName', 0, 200) &&
              (!('order' in data) || isValidIntRange(data.order, 0, 500)) &&
              (!('durationMinutes' in data) || isValidIntRange(data.durationMinutes, 1, 360)) &&
              (!('totalMarks' in data) || isValidIntRange(data.totalMarks, 0, 2000));
@@ -1370,6 +1375,7 @@ service cloud.firestore {
         'subjectId',
         'subject',
         'chapter',
+        'folderName',
         'description',
         'exam',
         'examType',
@@ -1398,6 +1404,7 @@ service cloud.firestore {
              isValidOptionalString(data, 'subjectId', 1, 100) &&
              isValidOptionalString(data, 'subject', 1, 100) &&
              isValidOptionalString(data, 'chapter', 0, 200) &&
+             isValidOptionalString(data, 'folderName', 0, 200) &&
              isValidOptionalString(data, 'description', 0, 2000) &&
              isValidOptionalString(data, 'exam', 1, 60) &&
              isValidOptionalString(data, 'examType', 1, 60) &&

@@ -141,7 +141,8 @@ void main() {
   test('CuetMockTestRepository manages 6 editable subjects and 10-15 dynamic slots', () async {
     final repo = CuetMockTestRepository();
     final subjects = await repo.loadSubjects('u1');
-    expect(subjects.length, 6);
+    expect(subjects.length, 7);
+    expect(subjects.any((s) => s.id == 'gat'), isTrue);
 
     final edited = subjects.first.copyWith(name: 'English Language', slotCount: 15);
     final updatedSubjects = await repo.updateSubject(
@@ -237,6 +238,7 @@ void main() {
     expect(find.text('Chemistry'), findsOneWidget);
     expect(find.text('Mathematics'), findsOneWidget);
     expect(find.text('Biology'), findsOneWidget);
+    expect(find.text('GAT'), findsOneWidget);
   });
 
   testWidgets('LeaderboardScreen hides the legacy points-rule banner',

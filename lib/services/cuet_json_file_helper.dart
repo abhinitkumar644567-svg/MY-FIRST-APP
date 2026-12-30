@@ -2,6 +2,24 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+
+import '../models/mock_test_models.dart';
+import 'folder_scan_stub.dart'
+    if (dart.library.io) 'folder_scan_io.dart';
+
+/// Auto-detected upload destination derived from folder path, filename, or JSON metadata.
+class DetectedUploadTarget {
+  const DetectedUploadTarget({
+    required this.exam,
+    required this.subjectId,
+    required this.folderName,
+  });
+
+  final TestExamType exam;
+  final String subjectId;
+  final String folderName;
+}
 
 /// Decoded UTF-8 JSON file payload loaded via system file picker or drag-and-drop.
 class PickedJsonPayload {
@@ -9,22 +27,28 @@ class PickedJsonPayload {
     required this.fileName,
     required this.byteLength,
     required this.content,
+    this.relativePath = '',
+    this.folderName = '',
   });
 
   final String fileName;
   final int byteLength;
   final String content;
+  final String relativePath;
+  final String folderName;
 
   /// Human-readable file size (e.g., `820 B`, `42.8 KB`, `1.2 MB`).
   String get formattedSize => CuetJsonFileHelper.formatFileSize(byteLength);
 }
 
-/// Safe cross-platform `.json` file selection, drag-and-drop validation, and
-/// strict UTF-8 decoding (preserving Hindi text and math symbols like `μ`,
-/// `ε0`, `Ω`, `√`, `π`).
+/// Safe cross-platform `.json` file selection, folder upload, drag-and-drop
+/// validation, and strict UTF-8 decoding (preserving Hindi text and math
+/// symbols like `μ`, `ε0`, `Ω`, `√`, `π`).
 abstract final class CuetJsonFileHelper {
   /// Optional hard safety limit (20 MiB) to avoid OOM on accidentally picked binaries.
   static const int maxFileBytes = 20 * 1024 * 1024;
+
+  static bool get supportsFolderPicker => !kIsWeb;
 
   static bool isSupportedJsonFileName(String name) =>
       name.trim().toLowerCase().endsWith('.json');
@@ -38,11 +62,113 @@ abstract final class CuetJsonFileHelper {
     return '${mb.toStringAsFixed(mb >= 10 ? 1 : 2)} MB';
   }
 
+  /// Auto-detects exam (`CUET_UG` vs `CLASS_12`), canonical subject ID
+  /// (`physics`, `chemistry`, `mathematics`, `biology`, `hindi`, `english`, `gat`,
+  /// `general_test`), and folderName from path/filename/JSON metadata.
+  static DetectedUploadTarget detectTargetFromPathAndJson({
+    required String fileName,
+    String relativePath = '',
+    String folderName = '',
+    String? rawJson,
+    TestExamType fallbackExam = TestExamType.cuetUg,
+    String fallbackSubjectId = 'physics',
+  }) {
+    String? jsonExam;
+    String? jsonSubject;
+    String? jsonFolder;
+    if (rawJson != null && rawJson.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawJson);
+        if (decoded is Map) {
+          jsonExam = (decoded['exam'] ?? decoded['examType'])?.toString().trim();
+          jsonSubject =
+              (decoded['subject'] ?? decoded['subjectId'])?.toString().trim();
+          jsonFolder =
+              (decoded['folderName'] ?? decoded['folder'] ?? decoded['chapter'])
+                  ?.toString()
+                  .trim();
+        }
+      } catch (_) {}
+    }
+
+    final combined = '$relativePath $folderName $fileName ${jsonExam ?? ''}'.toLowerCase();
+    TestExamType exam = fallbackExam;
+    if (jsonExam != null && jsonExam.isNotEmpty) {
+      exam = TestExamType.normalize(jsonExam);
+    } else if (combined.contains('class12') ||
+        combined.contains('class_12') ||
+        combined.contains('class 12') ||
+        combined.contains('12th') ||
+        combined.contains('board')) {
+      exam = TestExamType.class12;
+    } else if (combined.contains('cuet')) {
+      exam = TestExamType.cuetUg;
+    }
+
+    final subjectProbe =
+        '${jsonSubject ?? ''} $folderName $relativePath $fileName'.toLowerCase();
+    final subjectId = _matchSubjectId(subjectProbe) ?? fallbackSubjectId;
+    final resolvedFolder = (jsonFolder != null && jsonFolder.isNotEmpty)
+        ? jsonFolder
+        : folderName.trim();
+
+    return DetectedUploadTarget(
+      exam: exam,
+      subjectId: subjectId,
+      folderName: resolvedFolder,
+    );
+  }
+
+  static String? _matchSubjectId(String text) {
+    if (text.contains('physics') ||
+        RegExp(r'(^|[^a-z])phy([^a-z]|$)').hasMatch(text) ||
+        text.contains('भौतिक')) {
+      return 'physics';
+    }
+    if (text.contains('chemistry') ||
+        RegExp(r'(^|[^a-z])(chem|chm)([^a-z]|$)').hasMatch(text) ||
+        text.contains('रसायन')) {
+      return 'chemistry';
+    }
+    if (text.contains('mathematics') ||
+        text.contains('maths') ||
+        RegExp(r'(^|[^a-z])(math|mat)([^a-z]|$)').hasMatch(text) ||
+        text.contains('गणित')) {
+      return 'mathematics';
+    }
+    if (text.contains('biology') ||
+        RegExp(r'(^|[^a-z])bio([^a-z]|$)').hasMatch(text) ||
+        text.contains('जीव')) {
+      return 'biology';
+    }
+    if (text.contains('hindi') ||
+        RegExp(r'(^|[^a-z])hin([^a-z]|$)').hasMatch(text) ||
+        text.contains('हिन्द') ||
+        text.contains('हिंद')) {
+      return 'hindi';
+    }
+    if (text.contains('english') ||
+        RegExp(r'(^|[^a-z])eng([^a-z]|$)').hasMatch(text) ||
+        text.contains('अंग्रेज')) {
+      return 'english';
+    }
+    if (RegExp(r'(^|[^a-z])gat([^a-z]|$)').hasMatch(text) ||
+        text.contains('aptitude')) {
+      return 'gat';
+    }
+    if (text.contains('general_test') || text.contains('general test')) {
+      return 'general_test';
+    }
+    return null;
+  }
+
   /// Decodes raw bytes strictly as UTF-8, stripping any optional UTF-8 BOM
   /// so Windows/Excel-exported JSON files with Hindi or math symbols parse cleanly.
   static PickedJsonPayload decodeJsonBytes(
     Uint8List bytes, {
     required String fileName,
+    String relativePath = '',
+    String folderName = '',
     bool requireJsonExtension = true,
   }) {
     final cleanName = fileName.trim().isEmpty ? 'test.json' : fileName.trim();
@@ -86,6 +212,8 @@ abstract final class CuetJsonFileHelper {
       fileName: cleanName,
       byteLength: bytes.length,
       content: content,
+      relativePath: relativePath,
+      folderName: folderName,
     );
   }
 
@@ -106,5 +234,138 @@ abstract final class CuetJsonFileHelper {
       // Android SAF pickers occasionally omit or rename extensions on cached URIs.
       requireJsonExtension: picked.extension != null,
     );
+  }
+
+  /// Multi-selects multiple `.json` files via `file_picker` (`allowMultiple` is
+  /// default on `pickFiles`). Works seamlessly on Android, Web, iOS, and Desktop.
+  static Future<List<FolderUploadBatchItem>> pickMultipleJsonFiles({
+    TestExamType fallbackExam = TestExamType.cuetUg,
+    String fallbackSubjectId = 'physics',
+  }) async {
+    final files = await FilePicker.pickFiles(
+      dialogTitle: 'Select Multiple JSON Test Files',
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+    );
+    if (files.isEmpty) return const [];
+
+    final items = <FolderUploadBatchItem>[];
+    for (final f in files) {
+      final bytes = await f.readAsBytes();
+      items.add(
+        _validateRawEntry(
+          fileName: f.name,
+          relativePath: f.name,
+          folderName: '',
+          bytes: bytes,
+          requireJsonExtension: f.extension != null,
+          fallbackExam: fallbackExam,
+          fallbackSubjectId: fallbackSubjectId,
+        ),
+      );
+    }
+    return items;
+  }
+
+  /// Picks an entire folder (on supported IO platforms) and recursively validates
+  /// all `.json` files inside it without aborting on any single invalid file.
+  static Future<List<FolderUploadBatchItem>> pickJsonFolder({
+    TestExamType fallbackExam = TestExamType.cuetUg,
+    String fallbackSubjectId = 'physics',
+  }) async {
+    final dirPath = await FilePicker.getDirectoryPath(
+      dialogTitle: 'Select Folder Containing JSON Tests',
+    );
+    if (dirPath == null || dirPath.trim().isEmpty) return const [];
+
+    final scanned = await scanDirectoryForJsonFiles(dirPath);
+    if (scanned.isEmpty) {
+      throw const FormatException('No .json files found inside that folder.');
+    }
+
+    return scanned
+        .map(
+          (entry) => _validateRawEntry(
+            fileName: entry.fileName,
+            relativePath: entry.relativePath,
+            folderName: entry.folderName,
+            bytes: entry.bytes,
+            requireJsonExtension: true,
+            fallbackExam: fallbackExam,
+            fallbackSubjectId: fallbackSubjectId,
+          ),
+        )
+        .toList();
+  }
+
+  static FolderUploadBatchItem _validateRawEntry({
+    required String fileName,
+    required String relativePath,
+    required String folderName,
+    required Uint8List bytes,
+    required bool requireJsonExtension,
+    required TestExamType fallbackExam,
+    required String fallbackSubjectId,
+  }) {
+    try {
+      final payload = decodeJsonBytes(
+        bytes,
+        fileName: fileName,
+        relativePath: relativePath,
+        folderName: folderName,
+        requireJsonExtension: requireJsonExtension,
+      );
+      final target = detectTargetFromPathAndJson(
+        fileName: fileName,
+        relativePath: relativePath,
+        folderName: folderName,
+        rawJson: payload.content,
+        fallbackExam: fallbackExam,
+        fallbackSubjectId: fallbackSubjectId,
+      );
+      final parsed = MockTestParser.parseAndValidate(
+        payload.content,
+        fallbackSubjectId: target.subjectId,
+        fallbackTitle: fileName.replaceAll(RegExp(r'\.json$', caseSensitive: false), ''),
+        source: 'firebase',
+      );
+      return FolderUploadBatchItem(
+        fileName: fileName,
+        relativePath: relativePath,
+        folderName: target.folderName,
+        byteLength: bytes.length,
+        detectedExam: target.exam,
+        detectedSubjectId: target.subjectId,
+        parsed: parsed,
+        duplicateCount: parsed.validation.duplicateIdsInPayload.length,
+      );
+    } on FormatException catch (e) {
+      final target = detectTargetFromPathAndJson(
+        fileName: fileName,
+        relativePath: relativePath,
+        folderName: folderName,
+        fallbackExam: fallbackExam,
+        fallbackSubjectId: fallbackSubjectId,
+      );
+      return FolderUploadBatchItem(
+        fileName: fileName,
+        relativePath: relativePath,
+        folderName: target.folderName,
+        byteLength: bytes.length,
+        detectedExam: target.exam,
+        detectedSubjectId: target.subjectId,
+        errorMessage: e.message,
+      );
+    } catch (_) {
+      return FolderUploadBatchItem(
+        fileName: fileName,
+        relativePath: relativePath,
+        folderName: folderName,
+        byteLength: bytes.length,
+        detectedExam: fallbackExam,
+        detectedSubjectId: fallbackSubjectId,
+        errorMessage: 'Unreadable JSON file.',
+      );
+    }
   }
 }

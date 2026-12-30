@@ -15,6 +15,7 @@ import '../../../services/admin_access_service.dart';
 import '../../../services/cuet_json_file_helper.dart';
 import '../../../services/cuet_mock_test_repository.dart';
 import '../../../services/points_queue_service.dart';
+import '../widgets/folder_batch_upload_sheet.dart';
 import '../widgets/json_upload_drop_zone.dart';
 import 'mock_test_runner_screen.dart';
 
@@ -30,6 +31,7 @@ Color _parseHexColor(String hex, Color fallback) {
 IconData _iconForKey(String key) => switch (key) {
       'text' => CupertinoIcons.textformat,
       'compass' => CupertinoIcons.compass,
+      'sparkles' => CupertinoIcons.sparkles,
       'bolt' => CupertinoIcons.bolt_fill,
       'flask' => CupertinoIcons.lab_flask_solid,
       'function' => CupertinoIcons.function,
@@ -37,18 +39,21 @@ IconData _iconForKey(String key) => switch (key) {
       _ => CupertinoIcons.book_fill,
     };
 
-/// `Study -> CUET टेस्ट` hub showing 6 editable subject cards and daily mock
-/// test progress. Contains zero hardcoded questions or answers.
+/// Reusable hub for both:
+/// - `Study -> CUET टेस्ट` (`TestExamType.cuetUg`, 7 subjects incl. `GAT`)
+/// - `Study -> Class 12th Tests` (`TestExamType.class12`, 6 board subjects)
 class CuetHubScreen extends StatefulWidget {
   const CuetHubScreen({
     super.key,
     required this.uid,
+    this.examType = TestExamType.cuetUg,
     this.repository,
     this.pointsQueue = const PointsQueueService(),
     this.adminAccessService,
   });
 
   final String uid;
+  final TestExamType examType;
   final CuetMockTestRepository? repository;
   final PointsQueueService pointsQueue;
   final AdminAccessService? adminAccessService;
@@ -66,17 +71,22 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
   final Map<String, StreamSubscription<List<CuetTestSlot>>> _slotSubs = {};
   final Map<String, int> _bankCounts = {};
   final Map<String, int> _slotCounts = {};
-  List<CuetSubjectConfig> _subjects = CuetSubjectConfig.defaults;
+  late List<CuetSubjectConfig> _subjects;
   final Map<String, int> _filledCounts = {};
   DailyActivityLog? _todayLog;
   bool _loading = true;
   bool _canUploadTests = false;
+
+  bool get _isClass12 => widget.examType == TestExamType.class12;
 
   @override
   void initState() {
     super.initState();
     _repo = widget.repository ?? CuetMockTestRepository();
     _adminAccess = widget.adminAccessService ?? AdminAccessService.instance;
+    _subjects = _isClass12
+        ? CuetSubjectConfig.class12Defaults
+        : CuetSubjectConfig.defaults;
     if (widget.adminAccessService == null) {
       try {
         _adminProvider = context.read<AdminRoleProvider>();
@@ -102,6 +112,12 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
 
   void _subscribeSubjects() {
     _subjectsSub?.cancel();
+    if (_isClass12) {
+      _subjects = CuetSubjectConfig.class12Defaults;
+      _loading = false;
+      _resubscribeSlotCounts(_subjects);
+      return;
+    }
     _subjectsSub = _repo.streamSubjects(widget.uid).listen(
       (subjects) {
         if (!mounted) return;
@@ -119,7 +135,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
 
   void _recomputeCount(String subjectId) {
     final bank = _bankCounts[subjectId] ?? 0;
-    final slot = _slotCounts[subjectId] ?? 0;
+    final slot = _isClass12 ? 0 : (_slotCounts[subjectId] ?? 0);
     final best = bank > slot ? bank : slot;
     if (_filledCounts[subjectId] != best && mounted) {
       setState(() => _filledCounts[subjectId] = best);
@@ -128,7 +144,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
 
   void _resubscribeSlotCounts(List<CuetSubjectConfig> subjects) {
     final validIds = subjects.map((s) => s.id).toSet();
-    final stale = _slotSubs.keys.where((id) => !validIds.contains(id)).toList();
+    final stale = _bankSubs.keys.where((id) => !validIds.contains(id)).toList();
     for (final id in stale) {
       _slotSubs.remove(id)?.cancel();
       _bankSubs.remove(id)?.cancel();
@@ -142,6 +158,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
           .streamAllPublishedTests(
             uid: widget.uid,
             subjectId: sub.id,
+            examType: widget.examType,
             includeDrafts: _canUploadTests,
           )
           .listen(
@@ -152,19 +169,21 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
             onError: (_) {},
           );
       _slotSubs.remove(sub.id)?.cancel();
-      _slotSubs[sub.id] = _repo
-          .streamSlots(
-            uid: widget.uid,
-            subject: sub,
-            includeDrafts: _canUploadTests,
-          )
-          .listen(
-            (slots) {
-              _slotCounts[sub.id] = slots.where((s) => s.hasTest).length;
-              _recomputeCount(sub.id);
-            },
-            onError: (_) {},
-          );
+      if (!_isClass12) {
+        _slotSubs[sub.id] = _repo
+            .streamSlots(
+              uid: widget.uid,
+              subject: sub,
+              includeDrafts: _canUploadTests,
+            )
+            .listen(
+              (slots) {
+                _slotCounts[sub.id] = slots.where((s) => s.hasTest).length;
+                _recomputeCount(sub.id);
+              },
+              onError: (_) {},
+            );
+      }
     }
   }
 
@@ -195,17 +214,22 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
         setState(() => _canUploadTests = canUpload);
       }
     }
-    final subjects = await _repo.loadSubjects(widget.uid);
+    final subjects = _isClass12
+        ? CuetSubjectConfig.class12Defaults
+        : await _repo.loadSubjects(widget.uid);
     final counts = <String, int>{};
     await Future.wait(
       subjects.map((sub) async {
-        final slots = await _repo.loadSlots(
-          uid: widget.uid,
-          subject: sub,
-          includeDrafts: _canUploadTests,
-        );
-        final slotCount = slots.where((s) => s.hasTest).length;
-        _slotCounts[sub.id] = slotCount;
+        int slotCount = 0;
+        if (!_isClass12) {
+          final slots = await _repo.loadSlots(
+            uid: widget.uid,
+            subject: sub,
+            includeDrafts: _canUploadTests,
+          );
+          slotCount = slots.where((s) => s.hasTest).length;
+          _slotCounts[sub.id] = slotCount;
+        }
         final bank = _bankCounts[sub.id] ?? 0;
         counts[sub.id] = bank > slotCount ? bank : slotCount;
       }),
@@ -339,9 +363,16 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final today = _todayLog;
     final showToday = today != null &&
         (today.mockTestsCompleted > 0 || today.timeSpentSeconds > 0);
+    final hubTitle = _isClass12
+        ? l10n.t('study.class12Tests', 'Class 12th Tests')
+        : 'CUET टेस्ट';
+    final hubSubtitle = _isClass12
+        ? l10n.t('study.class12TestsSub', '6 subjects · 60-min mock tests')
+        : l10n.t('study.cuetTestsSub', '7 subjects incl. GAT · 60-min mock tests');
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -350,7 +381,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 16, 6),
+                padding: const EdgeInsets.fromLTRB(10, 8, 12, 6),
                 child: Row(
                   children: [
                     IconButton(
@@ -362,16 +393,47 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'CUET टेस्ट',
+                            hubTitle,
                             style: context.textStyles.headlineMedium,
                           ),
                           Text(
-                            '6 editable subjects · 60-min mock tests',
+                            hubSubtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: context.textStyles.labelSmall,
                           ),
                         ],
                       ),
                     ),
+                    if (_canUploadTests)
+                      IconButton(
+                        tooltip: l10n.t(
+                          'cuet.uploadFolder',
+                          'Upload Folder / Batch JSONs',
+                        ),
+                        onPressed: () async {
+                          final res = await FolderBatchUploadSheet.show(
+                            context,
+                            uid: widget.uid,
+                            repository: _repo,
+                            defaultExam: widget.examType,
+                            defaultSubjectId: _subjects.first.id,
+                          );
+                          if (res != null && mounted) {
+                            AppNotifier.showOnce(
+                              context,
+                              key: 'folder_batch_${res.uploadedFiles}_${res.totalQuestionsUploaded}',
+                              message:
+                                  'Uploaded ${res.uploadedFiles} file(s) (${res.totalQuestionsUploaded} Qs)'
+                                  '${res.skippedFiles > 0 ? ', ${res.skippedFiles} skipped' : ''}'
+                                  '${res.failedFiles > 0 ? ', ${res.failedFiles} failed' : ''}.',
+                              duration: AppNotifier.actionDuration,
+                            );
+                            unawaited(_loadData());
+                          }
+                        },
+                        icon: const Icon(CupertinoIcons.folder_badge_plus),
+                      ),
                     IconButton(
                       tooltip: 'Refresh',
                       onPressed: () => _loadData(forceRefresh: true),
@@ -450,6 +512,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
                                                 CuetSubjectSlotsScreen(
                                               uid: widget.uid,
                                               subject: subject,
+                                              examType: widget.examType,
                                               repository: _repo,
                                               pointsQueue: widget.pointsQueue,
                                               adminAccessService: _adminAccess,
@@ -490,7 +553,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
                                                   ),
                                                 ),
                                                 const Spacer(),
-                                                if (_canUploadTests)
+                                                if (_canUploadTests && !_isClass12)
                                                   InkWell(
                                                     borderRadius:
                                                         BorderRadius.circular(10),
@@ -511,7 +574,9 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
                                             ),
                                             const SizedBox(height: 12),
                                             Text(
-                                              subject.name,
+                                              subject.displayName(
+                                                isHindi: l10n.isHindi,
+                                              ),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style:
@@ -538,7 +603,9 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
                                                     BorderRadius.circular(8),
                                               ),
                                               child: Text(
-                                                '$filled / ${subject.clampedSlotCount} tests',
+                                                _isClass12
+                                                    ? '$filled test${filled == 1 ? '' : 's'}'
+                                                    : '$filled / ${subject.clampedSlotCount} tests',
                                                 style: context
                                                     .textStyles.labelSmall
                                                     ?.copyWith(
@@ -566,12 +633,13 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
   }
 }
 
-/// Ordered `Test 1`, `Test 2`, ... (`10`..`15` slots) screen for one CUET subject.
+/// Real-time published test sets & ordered slots screen for one subject.
 class CuetSubjectSlotsScreen extends StatefulWidget {
   const CuetSubjectSlotsScreen({
     super.key,
     required this.uid,
     required this.subject,
+    this.examType = TestExamType.cuetUg,
     this.repository,
     this.pointsQueue = const PointsQueueService(),
     this.adminAccessService,
@@ -580,6 +648,7 @@ class CuetSubjectSlotsScreen extends StatefulWidget {
 
   final String uid;
   final CuetSubjectConfig subject;
+  final TestExamType examType;
   final CuetMockTestRepository? repository;
   final PointsQueueService pointsQueue;
   final AdminAccessService? adminAccessService;
@@ -599,6 +668,8 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
   List<CuetTestSlot> _slots = const [];
   bool _loading = true;
   late bool _canUploadTests;
+
+  bool get _isClass12 => widget.examType == TestExamType.class12;
 
   @override
   void initState() {
@@ -646,6 +717,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
         .streamAllPublishedTests(
           uid: widget.uid,
           subjectId: widget.subject.id,
+          examType: widget.examType,
           includeDrafts: _canUploadTests,
         )
         .listen(
@@ -662,24 +734,26 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
     );
 
     _slotsSub?.cancel();
-    _slotsSub = _repo
-        .streamSlots(
-          uid: widget.uid,
-          subject: widget.subject,
-          includeDrafts: _canUploadTests,
-        )
-        .listen(
-      (slots) {
-        if (!mounted) return;
-        setState(() {
-          _slots = slots;
-          _loading = false;
-        });
-      },
-      onError: (_) {
-        if (mounted) setState(() => _loading = false);
-      },
-    );
+    if (!_isClass12) {
+      _slotsSub = _repo
+          .streamSlots(
+            uid: widget.uid,
+            subject: widget.subject,
+            includeDrafts: _canUploadTests,
+          )
+          .listen(
+        (slots) {
+          if (!mounted) return;
+          setState(() {
+            _slots = slots;
+            _loading = false;
+          });
+        },
+        onError: (_) {
+          if (mounted) setState(() => _loading = false);
+        },
+      );
+    }
   }
 
   @override
@@ -1285,6 +1359,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                                 targetTestId: selectedTargetId,
                                 duplicateStrategy: duplicateStrategy,
                                 chapter: chapterCtrl.text.trim(),
+                                examType: widget.examType,
                                 order: slot?.slotNumber,
                                 onProgress: (p) {
                                   if (sheetCtx.mounted) {
@@ -1600,15 +1675,18 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final accent = _parseHexColor(
       widget.subject.colorHex,
       context.colors.primary,
     );
     final bankIds = _bankTests.map((t) => t.id).toSet();
-    final visibleSlots = _slots.where((s) {
-      final tid = s.testId ?? s.mockTest?.id;
-      return tid == null || !bankIds.contains(tid);
-    }).toList();
+    final visibleSlots = _isClass12
+        ? const <CuetTestSlot>[]
+        : _slots.where((s) {
+            final tid = s.testId ?? s.mockTest?.id;
+            return tid == null || !bankIds.contains(tid);
+          }).toList();
     final totalAvailable =
         _bankTests.length + visibleSlots.where((s) => s.hasTest).length;
 
@@ -1619,7 +1697,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 14, 6),
+                padding: const EdgeInsets.fromLTRB(10, 8, 12, 6),
                 child: Row(
                   children: [
                     IconButton(
@@ -1631,7 +1709,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            widget.subject.name,
+                            widget.subject.displayName(isHindi: l10n.isHindi),
                             style: context.textStyles.headlineMedium,
                           ),
                           Text(
@@ -1641,11 +1719,39 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                         ],
                       ),
                     ),
-                    if (_canUploadTests)
+                    if (_canUploadTests) ...[
+                      IconButton(
+                        tooltip: l10n.t(
+                          'cuet.uploadFolder',
+                          'Upload Folder / Batch JSONs',
+                        ),
+                        onPressed: () async {
+                          final res = await FolderBatchUploadSheet.show(
+                            context,
+                            uid: widget.uid,
+                            repository: _repo,
+                            defaultExam: widget.examType,
+                            defaultSubjectId: widget.subject.id,
+                          );
+                          if (res != null && mounted) {
+                            AppNotifier.showOnce(
+                              context,
+                              key:
+                                  'folder_batch_sub_${res.uploadedFiles}_${res.totalQuestionsUploaded}',
+                              message:
+                                  'Uploaded ${res.uploadedFiles} file(s) (${res.totalQuestionsUploaded} Qs)'
+                                  '${res.skippedFiles > 0 ? ', ${res.skippedFiles} skipped' : ''}'
+                                  '${res.failedFiles > 0 ? ', ${res.failedFiles} failed' : ''}.',
+                              duration: AppNotifier.actionDuration,
+                            );
+                          }
+                        },
+                        icon: const Icon(CupertinoIcons.folder_badge_plus),
+                      ),
                       FilledButton.icon(
                         style: FilledButton.styleFrom(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
+                            horizontal: 10,
                             vertical: 8,
                           ),
                         ),
@@ -1654,9 +1760,10 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                         ),
                         icon: const Icon(CupertinoIcons.add_circled, size: 16),
                         label: Text(
-                          context.l10n.t('cuet.importJson', 'Import JSON'),
+                          l10n.t('cuet.importJson', 'Import JSON'),
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),
@@ -1673,6 +1780,33 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                           ),
                           padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
                           children: [
+                            if (_isClass12 && _bankTests.isEmpty)
+                              ElevatedSurfaceCard(
+                                borderRadius: 22,
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  children: [
+                                    Icon(
+                                      CupertinoIcons.doc_text,
+                                      size: 34,
+                                      color: context.glass.textTertiary,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      'No tests published yet',
+                                      style: context.textStyles.titleMedium,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      _canUploadTests
+                                          ? 'Tap Import JSON or Folder Upload to add Class 12th tests.'
+                                          : 'New Class 12th tests will appear here automatically.',
+                                      textAlign: TextAlign.center,
+                                      style: context.textStyles.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
                             // Full dynamic real-time list of ALL imported `cuetTests` sets.
                             for (final setItem in _bankTests) ...[
                               PressScale(
@@ -1718,7 +1852,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                                             const SizedBox(height: 3),
                                             Text(
                                               '${setItem.totalQuestions} Qs · ${setItem.durationMinutes} min'
-                                              '${setItem.chapter.isNotEmpty ? ' · ${setItem.chapter}' : ''}'
+                                              '${setItem.folderName.isNotEmpty ? ' · ${setItem.folderName}' : (setItem.chapter.isNotEmpty ? ' · ${setItem.chapter}' : '')}'
                                               '${setItem.batchCount > 1 ? ' · ${setItem.batchCount} batches' : ''}'
                                               '${setItem.completed && setItem.bestScore != null ? ' · Best ${setItem.bestScore}/${setItem.bestTotal}' : ''}',
                                               maxLines: 1,
@@ -1770,7 +1904,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                               ),
                               const SizedBox(height: 10),
                             ],
-                            // Legacy slot rows preserved for backward compatibility.
+                            // Legacy slot rows preserved for CUET backward compatibility.
                             for (final slot in visibleSlots) ...[
                               _buildSlotRow(context, slot, accent),
                               const SizedBox(height: 10),

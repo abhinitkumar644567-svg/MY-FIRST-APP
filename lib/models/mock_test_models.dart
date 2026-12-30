@@ -271,8 +271,9 @@ class CuetTestSummary {
     required this.title,
     required this.subjectId,
     this.chapter = '',
+    this.folderName = '',
     this.description = '',
-    this.exam = 'CUET UG',
+    this.exam = 'CUET_UG',
     this.durationMinutes = MockTestDefinition.fixedDurationMinutes,
     this.durationSeconds = MockTestDefinition.fixedDurationSeconds,
     this.totalQuestions = 0,
@@ -296,6 +297,7 @@ class CuetTestSummary {
   final String title;
   final String subjectId;
   final String chapter;
+  final String folderName;
   final String description;
   final String exam;
   final int durationMinutes;
@@ -332,6 +334,7 @@ class CuetTestSummary {
       title: title,
       subjectId: subjectId,
       chapter: chapter,
+      folderName: folderName,
       description: description,
       exam: exam,
       durationMinutes: durationMinutes,
@@ -364,7 +367,8 @@ class MockTestDefinition {
     required this.subjectId,
     this.description = '',
     this.chapter = '',
-    this.exam = 'CUET UG',
+    this.folderName = '',
+    this.exam = 'CUET_UG',
     this.order = 0,
     this.durationSeconds = fixedDurationSeconds,
     this.slotNumber,
@@ -381,6 +385,7 @@ class MockTestDefinition {
   final String subjectId;
   final String description;
   final String chapter;
+  final String folderName;
   final String exam;
   final int order;
   final int durationSeconds;
@@ -397,6 +402,7 @@ class MockTestDefinition {
     String? subjectId,
     String? description,
     String? chapter,
+    String? folderName,
     String? exam,
     int? order,
     int? durationSeconds,
@@ -411,6 +417,7 @@ class MockTestDefinition {
       subjectId: subjectId ?? this.subjectId,
       description: description ?? this.description,
       chapter: chapter ?? this.chapter,
+      folderName: folderName ?? this.folderName,
       exam: exam ?? this.exam,
       order: order ?? this.order,
       durationSeconds: durationSeconds ?? this.durationSeconds,
@@ -427,6 +434,7 @@ class MockTestDefinition {
         'subjectId': subjectId,
         'description': description,
         if (chapter.isNotEmpty) 'chapter': chapter,
+        if (folderName.isNotEmpty) 'folderName': folderName,
         'exam': exam,
         'order': order,
         'durationSeconds': durationSeconds,
@@ -472,9 +480,10 @@ class MockTestDefinition {
       subjectId: (map['subjectId'] as String?)?.trim() ?? 'general_test',
       description: (map['description'] as String?)?.trim() ?? '',
       chapter: (map['chapter'] as String?)?.trim() ?? '',
+      folderName: (map['folderName'] as String?)?.trim() ?? '',
       exam: (map['exam'] as String?)?.trim().isNotEmpty == true
           ? (map['exam'] as String).trim()
-          : 'CUET UG',
+          : 'CUET_UG',
       order: (map['order'] as num?)?.toInt() ?? 0,
       durationSeconds: fixedDurationSeconds,
       slotNumber: (map['slotNumber'] as num?)?.toInt(),
@@ -875,7 +884,195 @@ class CuetSubjectConfig {
       order: 5,
       slotCount: 12,
     ),
+    CuetSubjectConfig(
+      id: 'gat',
+      name: 'GAT',
+      shortLabel: 'GAT',
+      description: 'General Aptitude Test',
+      iconKey: 'sparkles',
+      colorHex: '#4F46E5',
+      order: 6,
+      slotCount: 12,
+    ),
   ];
+
+  /// Exact 6 subjects for the Study -> Class 12th Tests hub.
+  static const List<CuetSubjectConfig> class12Defaults = [
+    CuetSubjectConfig(
+      id: 'physics',
+      name: 'Physics',
+      shortLabel: 'PHY',
+      description: 'भौतिकी · Class 12th Board',
+      iconKey: 'bolt',
+      colorHex: '#0284C7',
+      order: 0,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'chemistry',
+      name: 'Chemistry',
+      shortLabel: 'CHM',
+      description: 'रसायन विज्ञान · Class 12th Board',
+      iconKey: 'flask',
+      colorHex: '#059669',
+      order: 1,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'mathematics',
+      name: 'Mathematics',
+      shortLabel: 'MAT',
+      description: 'गणित · Class 12th Board',
+      iconKey: 'function',
+      colorHex: '#EA580C',
+      order: 2,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'biology',
+      name: 'Biology',
+      shortLabel: 'BIO',
+      description: 'जीव विज्ञान · Class 12th Board',
+      iconKey: 'leaf',
+      colorHex: '#DC2626',
+      order: 3,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'hindi',
+      name: 'Hindi',
+      shortLabel: 'HIN',
+      description: 'हिन्दी · Class 12th Board',
+      iconKey: 'text',
+      colorHex: '#D97706',
+      order: 4,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'english',
+      name: 'English',
+      shortLabel: 'ENG',
+      description: 'अंग्रेजी · Class 12th Board',
+      iconKey: 'book',
+      colorHex: '#2563EB',
+      order: 5,
+      slotCount: 12,
+    ),
+  ];
+
+  /// Returns localized Hindi or English display name matching app language toggle.
+  String displayName({required bool isHindi}) {
+    if (!isHindi) return name;
+    return switch (id) {
+      'physics' => 'भौतिकी',
+      'chemistry' => 'रसायन विज्ञान',
+      'mathematics' || 'math' => 'गणित',
+      'biology' => 'जीव विज्ञान',
+      'hindi' => 'हिन्दी',
+      'english' => 'अंग्रेजी',
+      'gat' => 'GAT',
+      'general_test' => 'General Test',
+      _ => name,
+    };
+  }
+}
+
+/// Canonical exam identifiers written to Firestore `exam` field.
+enum TestExamType {
+  cuetUg('CUET_UG', 'cuet', 'CUET UG'),
+  class12('CLASS_12', 'class12', 'Class 12th');
+
+  const TestExamType(this.firestoreValue, this.legacyExamType, this.label);
+
+  final String firestoreValue;
+  final String legacyExamType;
+  final String label;
+
+  /// Normalizes legacy or user-entered exam strings safely.
+  static TestExamType normalize(String? raw) {
+    final clean = (raw ?? '').trim().toUpperCase().replaceAll(RegExp(r'[\s-]+'), '_');
+    if (clean.contains('CLASS_12') ||
+        clean.contains('CLASS12') ||
+        clean.contains('12TH') ||
+        clean == 'BOARD') {
+      return TestExamType.class12;
+    }
+    return TestExamType.cuetUg;
+  }
+
+  /// Checks whether a Firestore doc's `exam` / `examType` matches this hub.
+  bool matchesDoc(Map<String, dynamic> data) {
+    final rawExam = (data['exam'] ?? data['examType'])?.toString();
+    if (rawExam == null || rawExam.trim().isEmpty) {
+      // Legacy docs without an `exam` field belong to CUET_UG (zero data loss).
+      return this == TestExamType.cuetUg;
+    }
+    return normalize(rawExam) == this;
+  }
+}
+
+/// Pre-validated file item inside the Admin Folder / Multi-JSON Batch Uploader.
+class FolderUploadBatchItem {
+  const FolderUploadBatchItem({
+    required this.fileName,
+    required this.relativePath,
+    required this.folderName,
+    required this.byteLength,
+    required this.detectedExam,
+    required this.detectedSubjectId,
+    this.parsed,
+    this.errorMessage,
+    this.duplicateCount = 0,
+  });
+
+  final String fileName;
+  final String relativePath;
+  final String folderName;
+  final int byteLength;
+  final TestExamType detectedExam;
+  final String detectedSubjectId;
+  final CuetParsedImport? parsed;
+  final String? errorMessage;
+  final int duplicateCount;
+
+  bool get isValid => parsed != null && errorMessage == null;
+  int get questionCount => parsed?.definition.questions.length ?? 0;
+}
+
+/// Live per-file + overall progress emitted during folder/batch uploads.
+class FolderUploadProgress {
+  const FolderUploadProgress({
+    required this.currentFileIndex,
+    required this.totalFiles,
+    required this.currentFileName,
+    required this.currentFileFraction,
+    required this.overallFraction,
+    required this.phaseLabel,
+  });
+
+  final int currentFileIndex;
+  final int totalFiles;
+  final String currentFileName;
+  final double currentFileFraction;
+  final double overallFraction;
+  final String phaseLabel;
+}
+
+/// Final summary after uploading a folder or multi-select JSON batch.
+class FolderUploadResult {
+  const FolderUploadResult({
+    required this.uploadedFiles,
+    required this.skippedFiles,
+    required this.failedFiles,
+    required this.totalQuestionsUploaded,
+    required this.errors,
+  });
+
+  final int uploadedFiles;
+  final int skippedFiles;
+  final int failedFiles;
+  final int totalQuestionsUploaded;
+  final List<String> errors;
 }
 
 /// Ordered test slot (`Test 1` .. `Test 15`) inside a CUET subject.

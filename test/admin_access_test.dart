@@ -209,7 +209,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byIcon(CupertinoIcons.pencil), findsNWidgets(6));
+    expect(find.byIcon(CupertinoIcons.pencil), findsNWidgets(7));
+    expect(find.byIcon(CupertinoIcons.folder_badge_plus), findsOneWidget);
   });
 
   test('AdminAccessService never caches transient errors', () async {

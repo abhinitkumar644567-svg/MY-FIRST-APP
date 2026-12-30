@@ -71,6 +71,18 @@ class CuetMockTestRepository {
   // 6 Editable Subject Configs (Real-Time Stream + Global Firestore Sync)
   // ---------------------------------------------------------------------------
 
+  List<CuetSubjectConfig> _ensureGatIncluded(List<CuetSubjectConfig> list) {
+    final result = List<CuetSubjectConfig>.from(list);
+    final hasGat = result.any((s) => s.id == 'gat');
+    if (!hasGat) {
+      result.add(
+        CuetSubjectConfig.defaults.firstWhere((s) => s.id == 'gat'),
+      );
+    }
+    result.sort((a, b) => a.order.compareTo(b.order));
+    return result.take(12).toList();
+  }
+
   Stream<List<CuetSubjectConfig>> streamSubjects(String uid) async* {
     final cached = await _loadCachedSubjects(uid);
     yield cached;
@@ -100,13 +112,13 @@ class CuetMockTestRepository {
             )
             .toList()
           ..sort((a, b) => a.order.compareTo(b.order));
-        final trimmed = remote.take(6).toList();
+        final merged = _ensureGatIncluded(remote);
         final prefs = await _prefs();
         await prefs.setString(
           _subjectsKey(uid),
-          jsonEncode(trimmed.map((s) => s.toJson()).toList()),
+          jsonEncode(merged.map((s) => s.toJson()).toList()),
         );
-        return trimmed;
+        return merged;
       }
       return cached;
     });
@@ -135,13 +147,12 @@ class CuetMockTestRepository {
               )
               .toList();
           if (parsed.isNotEmpty) {
-            base = parsed.take(6).toList();
+            base = parsed.take(12).toList();
           }
         }
       } catch (_) {}
     }
-    base.sort((a, b) => a.order.compareTo(b.order));
-    return base.take(6).toList();
+    return _ensureGatIncluded(base);
   }
 
   Future<List<CuetSubjectConfig>> loadSubjects(String uid) async {
@@ -172,13 +183,13 @@ class CuetMockTestRepository {
               )
               .toList()
             ..sort((a, b) => a.order.compareTo(b.order));
-          final trimmed = remote.take(6).toList();
+          final merged = _ensureGatIncluded(remote);
           final prefs = await _prefs();
           await prefs.setString(
             _subjectsKey(uid),
-            jsonEncode(trimmed.map((s) => s.toJson()).toList()),
+            jsonEncode(merged.map((s) => s.toJson()).toList()),
           );
-          return trimmed;
+          return merged;
         }
       }
     } catch (_) {}
@@ -876,6 +887,8 @@ class CuetMockTestRepository {
     String? targetTestId,
     CuetDuplicateStrategy duplicateStrategy = CuetDuplicateStrategy.skip,
     String? chapter,
+    String? folderName,
+    TestExamType examType = TestExamType.cuetUg,
     String? creatorEmail,
     int? order,
     void Function(CuetImportProgress progress)? onProgress,
@@ -887,6 +900,12 @@ class CuetMockTestRepository {
     final resolvedChapter = (chapter != null && chapter.trim().isNotEmpty)
         ? chapter.trim()
         : parsed.chapter;
+    final resolvedFolderName =
+        (folderName != null && folderName.trim().isNotEmpty)
+            ? folderName.trim()
+            : parsed.folderName;
+    final resolvedExamValue = examType.firestoreValue;
+    final resolvedLegacyExamType = examType.legacyExamType;
 
     final existingLocalTests = await _loadLocalBankTests(uid, subjectId);
     final knownTestIds = existingLocalTests.map((t) => t.id).toSet();
@@ -1014,9 +1033,10 @@ class CuetMockTestRepository {
         'subject': subjectId,
         'subjectId': subjectId,
         if (resolvedChapter.isNotEmpty) 'chapter': resolvedChapter,
+        if (resolvedFolderName.isNotEmpty) 'folderName': resolvedFolderName,
         'description': parsed.description,
-        'exam': parsed.exam.isNotEmpty ? parsed.exam : 'CUET UG',
-        'examType': 'cuet',
+        'exam': resolvedExamValue,
+        'examType': resolvedLegacyExamType,
         'durationMinutes': MockTestDefinition.fixedDurationMinutes,
         'durationSeconds': MockTestDefinition.fixedDurationSeconds,
         'totalQuestions': totalQuestionsInTest,
@@ -1098,9 +1118,10 @@ class CuetMockTestRepository {
           'subject': subjectId,
           'subjectId': subjectId,
           if (resolvedChapter.isNotEmpty) 'chapter': resolvedChapter,
+          if (resolvedFolderName.isNotEmpty) 'folderName': resolvedFolderName,
           'description': parsed.description,
-          'exam': parsed.exam.isNotEmpty ? parsed.exam : 'CUET UG',
-          'examType': 'cuet',
+          'exam': resolvedExamValue,
+          'examType': resolvedLegacyExamType,
           'sourceCollection': cuetTestsCollection,
           'durationMinutes': MockTestDefinition.fixedDurationMinutes,
           'durationSeconds': MockTestDefinition.fixedDurationSeconds,
@@ -1111,7 +1132,7 @@ class CuetMockTestRepository {
           'isPublished': true,
           'isActive': true,
           'visibility': 'public',
-          'difficulty': 'CUET',
+          'difficulty': examType == TestExamType.class12 ? 'Class 12' : 'CUET',
           'createdByUid': uid,
           'createdByEmail': normalizedEmail,
           if (mode == CuetImportMode.newTest || !existingMeta.containsKey('createdAt'))
@@ -1124,7 +1145,8 @@ class CuetMockTestRepository {
 
       if (kDebugMode) {
         debugPrint(
-          '[CUET_BATCH_IMPORT] mode=${mode.name} testId=$resolvedTestId '
+          '[CUET_BATCH_IMPORT] exam=$resolvedExamValue mode=${mode.name} '
+          'testId=$resolvedTestId folder=$resolvedFolderName '
           'added=$addedCount updated=$updatedCount skipped=$skippedCount '
           'total=$totalQuestionsInTest batches=$committedBatches',
         );
@@ -1158,7 +1180,8 @@ class CuetMockTestRepository {
       subjectId: subjectId,
       description: parsed.description,
       chapter: resolvedChapter,
-      exam: parsed.exam.isNotEmpty ? parsed.exam : 'CUET UG',
+      folderName: resolvedFolderName,
+      exam: resolvedExamValue,
       order: resolvedOrder,
       durationSeconds: MockTestDefinition.fixedDurationSeconds,
       source: db != null ? 'firebase' : 'json_import',
@@ -1189,16 +1212,110 @@ class CuetMockTestRepository {
     );
   }
 
-  /// Real-time stream of ALL published CUET tests/sets (both scalable `cuetTests`
-  /// and legacy `cuetSubjects/{subjectId}/tests`), ordered cleanly with zero
-  /// accidental `createdBy` filters or single-test truncation.
+  /// Uploads an entire folder or multi-select batch of validated JSON items
+  /// without ever aborting valid files if one JSON is invalid.
+  Future<FolderUploadResult> importFolderBatch({
+    required String uid,
+    required List<FolderUploadBatchItem> items,
+    TestExamType? examOverride,
+    String? subjectOverride,
+    String? folderNameOverride,
+    CuetDuplicateStrategy duplicateStrategy = CuetDuplicateStrategy.skip,
+    String? creatorEmail,
+    void Function(FolderUploadProgress progress)? onProgress,
+  }) async {
+    var uploaded = 0;
+    var skipped = 0;
+    var failed = 0;
+    var totalQuestions = 0;
+    final errors = <String>[];
+    final total = items.length;
+
+    for (var i = 0; i < total; i++) {
+      final item = items[i];
+      if (!item.isValid || item.parsed == null) {
+        skipped++;
+        errors.add('${item.fileName}: ${item.errorMessage ?? 'Invalid JSON'}');
+        onProgress?.call(
+          FolderUploadProgress(
+            currentFileIndex: i + 1,
+            totalFiles: total,
+            currentFileName: item.fileName,
+            currentFileFraction: 1.0,
+            overallFraction: (i + 1) / total,
+            phaseLabel: 'Skipped invalid file: ${item.fileName}',
+          ),
+        );
+        continue;
+      }
+
+      final targetExam = examOverride ?? item.detectedExam;
+      final targetSubject = (subjectOverride != null && subjectOverride.isNotEmpty)
+          ? subjectOverride
+          : item.detectedSubjectId;
+      final targetFolder = (folderNameOverride != null && folderNameOverride.trim().isNotEmpty)
+          ? folderNameOverride.trim()
+          : item.folderName;
+
+      try {
+        final res = await importJsonBatch(
+          uid: uid,
+          subjectId: targetSubject,
+          parsed: item.parsed!.definition.copyWith(
+            subjectId: targetSubject,
+            exam: targetExam.firestoreValue,
+            folderName: targetFolder,
+          ),
+          mode: CuetImportMode.newTest,
+          duplicateStrategy: duplicateStrategy,
+          folderName: targetFolder,
+          examType: targetExam,
+          creatorEmail: creatorEmail,
+          order: i + 1,
+          onProgress: (p) {
+            onProgress?.call(
+              FolderUploadProgress(
+                currentFileIndex: i + 1,
+                totalFiles: total,
+                currentFileName: item.fileName,
+                currentFileFraction: p.fraction,
+                overallFraction: (i + p.fraction) / total,
+                phaseLabel: p.phaseLabel,
+              ),
+            );
+          },
+        );
+        uploaded++;
+        totalQuestions += res.totalQuestionsInTest;
+      } catch (e) {
+        failed++;
+        errors.add('${item.fileName}: upload failed');
+      }
+    }
+
+    return FolderUploadResult(
+      uploadedFiles: uploaded,
+      skippedFiles: skipped,
+      failedFiles: failed,
+      totalQuestionsUploaded: totalQuestions,
+      errors: errors,
+    );
+  }
+
+  /// Real-time stream of ALL published tests/sets for a given [examType] +
+  /// [subjectId] (no `createdBy` filters, legacy docs preserved under `CUET_UG`).
   Stream<List<CuetTestSummary>> streamAllPublishedTests({
     required String uid,
     required String subjectId,
+    TestExamType examType = TestExamType.cuetUg,
     bool includeDrafts = false,
   }) async* {
     // Seed immediately from local cache for instant offline-first load.
-    final cached = await _buildLocalBankSummaries(uid, subjectId);
+    final cached = await _buildLocalBankSummaries(
+      uid,
+      subjectId,
+      examType: examType,
+    );
     yield cached;
 
     final db = _firestore;
@@ -1216,71 +1333,77 @@ class CuetMockTestRepository {
       final bestByTestId = _bestResultsMap(results);
       final merged = <String, CuetTestSummary>{};
 
-      // Also include any legacy `cuetSubjects/{subjectId}/tests` docs once.
-      try {
-        final legBase = db
-            .collection(cuetSubjectsCollection)
-            .doc(subjectId)
-            .collection(testsSubcollection);
-        final legQuery = includeDrafts
-            ? legBase
-            : legBase.where('isPublished', isEqualTo: true);
-        final legSnap = await legQuery.get().timeout(const Duration(seconds: 4));
-        for (final doc in legSnap.docs) {
-          final data = doc.data();
-          if ((data['isActive'] as bool?) == false) continue;
-          final inline = _parseInlineQuestionsSafe(data['questions']);
-          final res = bestByTestId[doc.id];
-          merged[doc.id] = CuetTestSummary(
-            id: doc.id,
-            title: (data['title'] as String?)?.trim().isNotEmpty == true
-                ? (data['title'] as String).trim()
-                : 'Test',
-            subjectId: subjectId,
-            chapter: (data['chapter'] as String?)?.trim() ?? '',
-            description: (data['description'] as String?)?.trim() ?? '',
-            exam: (data['exam'] as String?)?.trim() ?? 'CUET UG',
-            durationMinutes: (data['durationMinutes'] as num?)?.toInt() ?? 60,
-            durationSeconds: (data['durationSeconds'] as num?)?.toInt() ??
-                MockTestDefinition.fixedDurationSeconds,
-            totalQuestions: (data['totalQuestions'] as num?)?.toInt() ??
-                (data['questionCount'] as num?)?.toInt() ??
-                inline.length,
-            totalMarks: (data['totalMarks'] as num?)?.toInt() ?? 0,
-            order: (data['order'] as num?)?.toInt() ??
-                (data['slotNumber'] as num?)?.toInt() ??
-                0,
-            slotNumber: (data['slotNumber'] as num?)?.toInt(),
-            batchCount: (data['batchCount'] as num?)?.toInt() ?? 1,
-            isPublished: (data['isPublished'] as bool?) ?? true,
-            isActive: (data['isActive'] as bool?) ?? true,
-            sourceCollection: cuetSubjectsCollection,
-            jsonUrl: (data['jsonUrl'] as String?)?.trim(),
-            inlineQuestions: inline,
-            createdAt: _parseOptionalTimestamp(data['createdAt']),
-            updatedAt: _parseOptionalTimestamp(data['updatedAt']),
-            bestScore: res?.correctCount,
-            bestTotal: res?.totalQuestions,
-            completed: res != null,
-          );
-        }
-      } catch (_) {}
+      // Also include any legacy `cuetSubjects/{subjectId}/tests` docs for CUET_UG.
+      if (examType == TestExamType.cuetUg) {
+        try {
+          final legBase = db
+              .collection(cuetSubjectsCollection)
+              .doc(subjectId)
+              .collection(testsSubcollection);
+          final legQuery = includeDrafts
+              ? legBase
+              : legBase.where('isPublished', isEqualTo: true);
+          final legSnap = await legQuery.get().timeout(const Duration(seconds: 4));
+          for (final doc in legSnap.docs) {
+            final data = doc.data();
+            if ((data['isActive'] as bool?) == false) continue;
+            if (!examType.matchesDoc(data)) continue;
+            final inline = _parseInlineQuestionsSafe(data['questions']);
+            final res = bestByTestId[doc.id];
+            merged[doc.id] = CuetTestSummary(
+              id: doc.id,
+              title: (data['title'] as String?)?.trim().isNotEmpty == true
+                  ? (data['title'] as String).trim()
+                  : 'Test',
+              subjectId: subjectId,
+              chapter: (data['chapter'] as String?)?.trim() ?? '',
+              folderName: (data['folderName'] as String?)?.trim() ?? '',
+              description: (data['description'] as String?)?.trim() ?? '',
+              exam: (data['exam'] as String?)?.trim() ?? 'CUET_UG',
+              durationMinutes: (data['durationMinutes'] as num?)?.toInt() ?? 60,
+              durationSeconds: (data['durationSeconds'] as num?)?.toInt() ??
+                  MockTestDefinition.fixedDurationSeconds,
+              totalQuestions: (data['totalQuestions'] as num?)?.toInt() ??
+                  (data['questionCount'] as num?)?.toInt() ??
+                  inline.length,
+              totalMarks: (data['totalMarks'] as num?)?.toInt() ?? 0,
+              order: (data['order'] as num?)?.toInt() ??
+                  (data['slotNumber'] as num?)?.toInt() ??
+                  0,
+              slotNumber: (data['slotNumber'] as num?)?.toInt(),
+              batchCount: (data['batchCount'] as num?)?.toInt() ?? 1,
+              isPublished: (data['isPublished'] as bool?) ?? true,
+              isActive: (data['isActive'] as bool?) ?? true,
+              sourceCollection: cuetSubjectsCollection,
+              jsonUrl: (data['jsonUrl'] as String?)?.trim(),
+              inlineQuestions: inline,
+              createdAt: _parseOptionalTimestamp(data['createdAt']),
+              updatedAt: _parseOptionalTimestamp(data['updatedAt']),
+              bestScore: res?.correctCount,
+              bestTotal: res?.totalQuestions,
+              completed: res != null,
+            );
+          }
+        } catch (_) {}
+      }
 
       // Overlay scalable `cuetTests` docs (source of truth for new imports).
       for (final doc in snap.docs) {
         final data = doc.data();
         if ((data['isActive'] as bool?) == false) continue;
+        if (!examType.matchesDoc(data)) continue;
         final inline = _parseInlineQuestionsSafe(data['questions']);
         final res = bestByTestId[doc.id];
         merged[doc.id] = CuetTestSummary(
           id: doc.id,
           title: (data['title'] as String?)?.trim().isNotEmpty == true
               ? (data['title'] as String).trim()
-              : 'CUET Test',
+              : 'Mock Test',
           subjectId: subjectId,
           chapter: (data['chapter'] as String?)?.trim() ?? '',
+          folderName: (data['folderName'] as String?)?.trim() ?? '',
           description: (data['description'] as String?)?.trim() ?? '',
-          exam: (data['exam'] as String?)?.trim() ?? 'CUET UG',
+          exam: (data['exam'] as String?)?.trim() ?? examType.firestoreValue,
           durationMinutes: (data['durationMinutes'] as num?)?.toInt() ?? 60,
           durationSeconds: (data['durationSeconds'] as num?)?.toInt() ??
               MockTestDefinition.fixedDurationSeconds,
@@ -1317,8 +1440,8 @@ class CuetMockTestRepository {
 
       if (kDebugMode) {
         debugPrint(
-          '[CUET_BANK_SYNC] subject=$subjectId sets=${items.length} '
-          'fromCache=${snap.metadata.isFromCache}',
+          '[CUET_BANK_SYNC] exam=${examType.firestoreValue} subject=$subjectId '
+          'sets=${items.length} fromCache=${snap.metadata.isFromCache}',
         );
       }
       return items;
@@ -1463,18 +1586,22 @@ class CuetMockTestRepository {
 
   Future<List<CuetTestSummary>> _buildLocalBankSummaries(
     String uid,
-    String subjectId,
-  ) async {
+    String subjectId, {
+    TestExamType examType = TestExamType.cuetUg,
+  }) async {
     final local = await _loadLocalBankTests(uid, subjectId);
     final results = await loadResults(uid);
     final bestByTestId = _bestResultsMap(results);
-    return local.map((t) {
+    return local
+        .where((t) => TestExamType.normalize(t.exam) == examType)
+        .map((t) {
       final res = bestByTestId[t.id];
       return CuetTestSummary(
         id: t.id,
         title: t.title,
         subjectId: t.subjectId,
         chapter: t.chapter,
+        folderName: t.folderName,
         description: t.description,
         exam: t.exam,
         totalQuestions: t.questions.length,

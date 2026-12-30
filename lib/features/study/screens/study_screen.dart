@@ -9,6 +9,7 @@ import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/press_scale.dart';
+import '../../../models/mock_test_models.dart';
 import '../../../models/study_models.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/firestore_service.dart';
@@ -211,6 +212,73 @@ class StudyScreen extends StatelessWidget {
                                 Text(
                                   l10n.t(
                                     'study.cuetTestsSub',
+                                    '6 subjects · 60-min mock tests',
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.textStyles.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            CupertinoIcons.chevron_right,
+                            size: 16,
+                            color: context.glass.textTertiary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  PressScale(
+                    key: const ValueKey('study_class12_test_card'),
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => CuetHubScreen(
+                            uid: profile.uid,
+                            examType: TestExamType.class12,
+                          ),
+                        ),
+                      );
+                    },
+                    child: GlassSurface(
+                      borderRadius: 22,
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 46,
+                            height: 46,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0284C7).withValues(
+                                alpha: context.isDark ? 0.24 : 0.12,
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Icon(
+                              CupertinoIcons.book_fill,
+                              size: 22,
+                              color: Color(0xFF0284C7),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l10n.t(
+                                    'study.class12Tests',
+                                    'Class 12th Tests',
+                                  ),
+                                  style: context.textStyles.titleMedium,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  l10n.t(
+                                    'study.class12TestsSub',
                                     '6 subjects · 60-min mock tests',
                                   ),
                                   maxLines: 1,
