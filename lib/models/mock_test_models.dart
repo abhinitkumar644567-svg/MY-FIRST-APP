@@ -180,6 +180,8 @@ class CuetImportValidation {
     required this.duplicateIdsInPayload,
     required this.warnings,
     this.existingDuplicateIds = const [],
+    this.detectedSubject,
+    this.detectedExam = 'CUET UG',
   });
 
   final int questionCount;
@@ -189,6 +191,8 @@ class CuetImportValidation {
   final List<String> duplicateIdsInPayload;
   final List<String> existingDuplicateIds;
   final List<String> warnings;
+  final String? detectedSubject;
+  final String detectedExam;
 
   bool get hasDuplicatesInPayload => duplicateIdsInPayload.isNotEmpty;
   bool get hasExistingDuplicates => existingDuplicateIds.isNotEmpty;
@@ -666,6 +670,8 @@ abstract final class MockTestParser {
       updatedAt: DateTime.now(),
     );
 
+    final rawDetectedSubject =
+        (root['subject'] ?? root['subjectId'])?.toString().trim();
     final validation = CuetImportValidation(
       questionCount: questions.length,
       fourOptionCount: fourOptionCount,
@@ -673,6 +679,10 @@ abstract final class MockTestParser {
       missingIdCount: missingIdCount,
       duplicateIdsInPayload: duplicateIds,
       warnings: warnings,
+      detectedSubject: (rawDetectedSubject != null && rawDetectedSubject.isNotEmpty)
+          ? rawDetectedSubject
+          : null,
+      detectedExam: resolvedExam,
     );
 
     return CuetParsedImport(definition: definition, validation: validation);

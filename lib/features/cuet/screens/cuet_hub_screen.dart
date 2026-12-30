@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/app_notifier.dart';
 import '../../../core/widgets/glass_surface.dart';
@@ -11,8 +12,10 @@ import '../../../core/widgets/press_scale.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../models/mock_test_models.dart';
 import '../../../services/admin_access_service.dart';
+import '../../../services/cuet_json_file_helper.dart';
 import '../../../services/cuet_mock_test_repository.dart';
 import '../../../services/points_queue_service.dart';
+import '../widgets/json_upload_drop_zone.dart';
 import 'mock_test_runner_screen.dart';
 
 Color _parseHexColor(String hex, Color fallback) {
@@ -725,10 +728,10 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
             existingSets.isNotEmpty)
         ? CuetImportMode.appendToExisting
         : CuetImportMode.newTest;
-    String? selectedTargetId =
-        initialTarget?.id ?? (existingSets.isNotEmpty ? existingSets.first.id : null);
+    String? selectedTargetId = initialTarget?.id ??
+        (existingSets.isNotEmpty ? existingSets.first.id : null);
     var duplicateStrategy = CuetDuplicateStrategy.skip;
-    var inputSource = 'paste'; // 'paste' | 'url'
+    var inputSource = 'file'; // 'file' | 'paste' | 'url'
 
     final defaultTitle = slot != null
         ? (slot.mockTest?.title ?? '${widget.subject.name} ${slot.label}')
@@ -744,6 +747,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
     final jsonCtrl = TextEditingController();
     final urlCtrl = TextEditingController(text: slot?.jsonUrl ?? '');
 
+    PickedJsonPayload? pickedFile;
     CuetParsedImport? preview;
     List<String> existingDupIds = const [];
     var busy = false;
@@ -759,15 +763,30 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
     }
 
     Future<CuetParsedImport?> runValidation(
-      StateSetter setSheetState,
-    ) async {
+      StateSetter setSheetState, {
+      PickedJsonPayload? fileOverride,
+    }) async {
       setSheetState(() {
         validating = true;
         errorText = null;
       });
       try {
         final CuetParsedImport parsed;
-        if (inputSource == 'paste') {
+        if (inputSource == 'file') {
+          final activeFile = fileOverride ?? pickedFile;
+          if (activeFile == null) {
+            throw const FormatException('Please select or drop a .json file.');
+          }
+          parsed = MockTestParser.parseAndValidate(
+            activeFile.content,
+            fallbackSubjectId: widget.subject.id,
+            fallbackTitle: titleCtrl.text.trim().isNotEmpty
+                ? titleCtrl.text.trim()
+                : defaultTitle,
+            slotNumber: slot?.slotNumber,
+            source: 'firebase',
+          );
+        } else if (inputSource == 'paste') {
           parsed = MockTestParser.parseAndValidate(
             jsonCtrl.text,
             fallbackSubjectId: widget.subject.id,
@@ -787,13 +806,17 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                 : defaultTitle,
           );
           final warnings = <String>[];
-          final nonFour = fetched.questions.where((q) => q.options.length != 4).length;
+          final nonFour =
+              fetched.questions.where((q) => q.options.length != 4).length;
           if (nonFour > 0) {
             warnings.add('$nonFour questions do not have exactly 4 options.');
           }
-          final missingAns = fetched.questions.where((q) => !q.hasAnswerKey).length;
+          final missingAns =
+              fetched.questions.where((q) => !q.hasAnswerKey).length;
           if (missingAns > 0) {
-            warnings.add('$missingAns questions are missing a valid answerIndex/answer.');
+            warnings.add(
+              '$missingAns questions are missing a valid answerIndex/answer.',
+            );
           }
           parsed = CuetParsedImport(
             definition: fetched,
@@ -804,25 +827,41 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
               missingIdCount: 0,
               duplicateIdsInPayload: const [],
               warnings: warnings,
+              detectedSubject: fetched.subjectId,
+              detectedExam: fetched.exam,
             ),
           );
         }
 
         List<String> dups = const [];
-        if (mode == CuetImportMode.appendToExisting && selectedTargetId != null) {
+        if (mode == CuetImportMode.appendToExisting &&
+            selectedTargetId != null) {
           final existingIds = await _repo.fetchExistingQuestionIds(
             uid: widget.uid,
             subjectId: widget.subject.id,
             testId: selectedTargetId!,
           );
           dups = parsed.definition.questions
-              .map((q) => CuetMockTestRepository.sanitizeDocId(
-                    q.id,
-                    fallback: q.id,
-                  ))
+              .map(
+                (q) => CuetMockTestRepository.sanitizeDocId(
+                  q.id,
+                  fallback: q.id,
+                ),
+              )
               .where(existingIds.contains)
               .toSet()
               .toList();
+        }
+
+        if (mode == CuetImportMode.newTest &&
+            parsed.definition.title.trim().isNotEmpty &&
+            (titleCtrl.text.trim().isEmpty ||
+                titleCtrl.text.trim() == defaultTitle)) {
+          titleCtrl.text = parsed.definition.title.trim();
+        }
+        if (chapterCtrl.text.trim().isEmpty &&
+            parsed.definition.chapter.trim().isNotEmpty) {
+          chapterCtrl.text = parsed.definition.chapter.trim();
         }
 
         setSheetState(() {
@@ -858,6 +897,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
       isScrollControlled: true,
       builder: (sheetCtx) => StatefulBuilder(
         builder: (sheetCtx, setSheetState) {
+          final l10n = sheetCtx.l10n;
           final activePreview = preview;
           final showDupStrategy = mode == CuetImportMode.appendToExisting ||
               (activePreview?.validation.hasDuplicatesInPayload ?? false);
@@ -876,13 +916,16 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                 children: [
                   Text(
                     mode == CuetImportMode.appendToExisting
-                        ? 'Append Questions to Set'
-                        : 'Import CUET JSON Batch',
+                        ? l10n.t('cuet.appendTitle', 'Append Questions to Set')
+                        : l10n.t('cuet.importTitle', 'Import CUET JSON Batch'),
                     style: sheetCtx.textStyles.headlineMedium,
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Additive import: existing tests & questions are never deleted. Supports 50–500+ MCQs via chunked batches.',
+                    l10n.t(
+                      'cuet.importSub',
+                      'Additive upload: existing tests & questions are never overwritten.',
+                    ),
                     style: sheetCtx.textStyles.bodySmall,
                   ),
                   const SizedBox(height: 12),
@@ -894,7 +937,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                           existingSets.isEmpty) {
                         setSheetState(() {
                           errorText =
-                              'No existing test set yet. Save your first batch as "New Set".';
+                              'No existing test set yet. Add your first batch as a new test.';
                         });
                         return;
                       }
@@ -909,15 +952,32 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                           titleCtrl.text = defaultTitle;
                         }
                       });
+                      if (preview != null) {
+                        unawaited(runValidation(setSheetState));
+                      }
                     },
-                    children: const {
+                    children: {
                       CuetImportMode.newTest: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                        child: Text('New Set (Add)'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          l10n.t('cuet.addAsNewTest', 'Add as New Test'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       CuetImportMode.appendToExisting: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                        child: Text('Append / Merge'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          l10n.t('cuet.appendToExisting', 'Append to Existing'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     },
                   ),
@@ -925,9 +985,10 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                       existingSets.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
-                      initialValue: existingSets.any((s) => s.id == selectedTargetId)
-                          ? selectedTargetId
-                          : existingSets.first.id,
+                      initialValue:
+                          existingSets.any((s) => s.id == selectedTargetId)
+                              ? selectedTargetId
+                              : existingSets.first.id,
                       isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'Target Test Set',
@@ -948,9 +1009,13 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                           : (id) {
                               setSheetState(() {
                                 selectedTargetId = id;
-                                titleCtrl.text = targetTitleFor(id) ?? titleCtrl.text;
+                                titleCtrl.text =
+                                    targetTitleFor(id) ?? titleCtrl.text;
                                 existingDupIds = const [];
                               });
+                              if (preview != null) {
+                                unawaited(runValidation(setSheetState));
+                              }
                             },
                     ),
                   ],
@@ -966,37 +1031,57 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                         errorText = null;
                       });
                     },
-                    children: const {
+                    children: {
+                      'file': Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 6,
+                        ),
+                        child: Text(l10n.t('cuet.modeFile', 'File')),
+                      ),
                       'paste': Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        child: Text('Paste JSON'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 6,
+                        ),
+                        child: Text(l10n.t('cuet.modePaste', 'Paste')),
                       ),
                       'url': Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        child: Text('JSON URL'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 6,
+                        ),
+                        child: Text(l10n.t('cuet.modeUrl', 'URL')),
                       ),
                     },
                   ),
                   const SizedBox(height: 12),
-                  if (mode == CuetImportMode.newTest) ...[
-                    TextField(
-                      controller: titleCtrl,
+                  if (inputSource == 'file') ...[
+                    JsonUploadDropZone(
                       enabled: !busy,
-                      decoration: const InputDecoration(
-                        labelText: 'Set / Test Title',
-                      ),
+                      hasSelectedFile: pickedFile != null,
+                      onFileLoaded: (payload) {
+                        setSheetState(() {
+                          pickedFile = payload;
+                          errorText = null;
+                          preview = null;
+                          existingDupIds = const [];
+                        });
+                        unawaited(
+                          runValidation(setSheetState, fileOverride: payload),
+                        );
+                      },
+                      onError: (msg) {
+                        setSheetState(() {
+                          pickedFile = null;
+                          preview = null;
+                          existingDupIds = const [];
+                          errorText = msg;
+                        });
+                      },
                     ),
                     const SizedBox(height: 10),
-                  ],
-                  TextField(
-                    controller: chapterCtrl,
-                    enabled: !busy,
-                    decoration: const InputDecoration(
-                      labelText: 'Chapter / Topic (optional)',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  if (inputSource == 'paste')
+                  ] else if (inputSource == 'paste') ...[
                     TextField(
                       controller: jsonCtrl,
                       enabled: !busy,
@@ -1016,8 +1101,9 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                             '{"title":"Physics Set 1","questions":[{"id":"CUET-PHY-01","prompt":"...","options":["A","B","C","D"],"answerIndex":0}]}',
                         alignLabelWithHint: true,
                       ),
-                    )
-                  else
+                    ),
+                    const SizedBox(height: 10),
+                  ] else ...[
                     TextField(
                       controller: urlCtrl,
                       enabled: !busy,
@@ -1027,6 +1113,25 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                         hintText: 'https://firebasestorage.googleapis.com/...',
                       ),
                     ),
+                    const SizedBox(height: 10),
+                  ],
+                  if (mode == CuetImportMode.newTest) ...[
+                    TextField(
+                      controller: titleCtrl,
+                      enabled: !busy,
+                      decoration: const InputDecoration(
+                        labelText: 'Set / Test Title',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  TextField(
+                    controller: chapterCtrl,
+                    enabled: !busy,
+                    decoration: const InputDecoration(
+                      labelText: 'Chapter / Topic (optional)',
+                    ),
+                  ),
                   if (showDupStrategy) ...[
                     const SizedBox(height: 10),
                     Row(
@@ -1059,73 +1164,59 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                       ],
                     ),
                   ],
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: busy || validating
-                          ? null
-                          : () => runValidation(setSheetState),
-                      icon: validating
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(CupertinoIcons.checkmark_shield, size: 17),
-                      label: Text(validating ? 'Validating...' : 'Validate & Preview'),
-                    ),
-                  ),
-                  if (activePreview != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: (activePreview.validation.warnings.isNotEmpty ||
-                                existingDupIds.isNotEmpty)
-                            ? Colors.amber.withValues(alpha: 0.14)
-                            : Colors.green.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: (activePreview.validation.warnings.isNotEmpty ||
-                                  existingDupIds.isNotEmpty)
-                              ? Colors.amber.shade700.withValues(alpha: 0.45)
-                              : Colors.green.shade600.withValues(alpha: 0.4),
+                  if (inputSource != 'file') ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: busy || validating
+                            ? null
+                            : () => runValidation(setSheetState),
+                        icon: validating
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(
+                                CupertinoIcons.checkmark_shield,
+                                size: 17,
+                              ),
+                        label: Text(
+                          validating
+                              ? l10n.t('cuet.uploading', 'Validating...')
+                              : l10n.t(
+                                  'cuet.validatePreview',
+                                  'Validate & Preview',
+                                ),
                         ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            activePreview.validation.summaryLine(
-                              mode: mode,
-                              targetTitle: targetTitleFor(selectedTargetId),
-                            ),
-                            style: sheetCtx.textStyles.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '4-option check: ${activePreview.validation.fourOptionCount}/${activePreview.validation.questionCount}'
-                            '${existingDupIds.isNotEmpty ? ' · ${existingDupIds.length} duplicate ID${existingDupIds.length == 1 ? '' : 's'} already in target' : ''}',
-                            style: sheetCtx.textStyles.bodySmall,
-                          ),
-                          for (final w in activePreview.validation.warnings.take(4))
-                            Padding(
-                              padding: const EdgeInsets.only(top: 3),
-                              child: Text(
-                                '• $w',
-                                style: sheetCtx.textStyles.bodySmall?.copyWith(
-                                  color: Colors.amber.shade900,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
                     ),
-                    const SizedBox(height: 10),
+                  ],
+                  if (activePreview != null) ...[
+                    const SizedBox(height: 8),
+                    JsonFilePreviewCard(
+                      preview: activePreview,
+                      mode: mode,
+                      fileName: inputSource == 'file' ? pickedFile?.fileName : null,
+                      fileSizeLabel:
+                          inputSource == 'file' ? pickedFile?.formattedSize : null,
+                      targetTitle: targetTitleFor(selectedTargetId),
+                      existingDuplicateIds: existingDupIds,
+                      onClear: busy
+                          ? null
+                          : () {
+                              setSheetState(() {
+                                pickedFile = null;
+                                preview = null;
+                                existingDupIds = const [];
+                                errorText = null;
+                              });
+                            },
+                    ),
                   ],
                   if (busy && uploadProgress != null) ...[
+                    const SizedBox(height: 10),
                     LinearProgressIndicator(
                       value: uploadProgress!.totalQuestions > 0
                           ? uploadProgress!.fraction
@@ -1137,9 +1228,9 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                       uploadProgress!.phaseLabel,
                       style: sheetCtx.textStyles.bodySmall,
                     ),
-                    const SizedBox(height: 10),
                   ],
                   if (errorText != null) ...[
+                    const SizedBox(height: 10),
                     Text(
                       errorText!,
                       style: TextStyle(
@@ -1148,14 +1239,14 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 10),
                   ],
+                  const SizedBox(height: 12),
                   PrimaryButton(
                     label: busy
-                        ? 'Uploading...'
+                        ? l10n.t('cuet.uploading', 'Uploading...')
                         : (mode == CuetImportMode.appendToExisting
-                            ? 'Validate & Append Questions'
-                            : 'Validate & Save New Set'),
+                            ? l10n.t('cuet.saveAppend', 'Append to Existing')
+                            : l10n.t('cuet.saveNewSet', 'Add as New Test')),
                     isLoading: busy,
                     onPressed: busy
                         ? null
@@ -1169,7 +1260,8 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                               errorText = null;
                               uploadProgress = CuetImportProgress(
                                 completedQuestions: 0,
-                                totalQuestions: parsed.definition.questions.length,
+                                totalQuestions:
+                                    parsed.definition.questions.length,
                                 completedBatches: 0,
                                 totalBatches: 1,
                                 phaseLabel:
@@ -1181,7 +1273,9 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                               final customTitle = titleCtrl.text.trim();
                               final defToSave = mode == CuetImportMode.newTest &&
                                       customTitle.isNotEmpty
-                                  ? parsed.definition.copyWith(title: customTitle)
+                                  ? parsed.definition.copyWith(
+                                      title: customTitle,
+                                    )
                                   : parsed.definition;
                               final importRes = await _repo.importJsonBatch(
                                 uid: widget.uid,
@@ -1235,15 +1329,27 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
     urlCtrl.dispose();
 
     if (result != null && mounted) {
+      final l10n = context.readL10n;
       AppNotifier.showOnce(
         context,
         key: 'cuet_import_ok_${result.testId}_${result.totalQuestionsInTest}',
         message: result.mode == CuetImportMode.appendToExisting
-            ? 'Appended +${result.addedCount} new'
-                '${result.updatedCount > 0 ? ', ${result.updatedCount} updated' : ''}'
-                '${result.skippedCount > 0 ? ', ${result.skippedCount} skipped' : ''}'
-                ' (${result.totalQuestionsInTest} total Qs).'
-            : '${result.title} saved (${result.totalQuestionsInTest} Qs in ${result.batchesCommitted} batch${result.batchesCommitted == 1 ? '' : 'es'}).',
+            ? l10n.t(
+                'cuet.uploadedAppendToast',
+                'Added +{added} new questions ({total} total in test).',
+                params: {
+                  'added': '${result.addedCount}',
+                  'total': '${result.totalQuestionsInTest}',
+                },
+              )
+            : l10n.t(
+                'cuet.uploadedNewToast',
+                '{title} saved ({count} questions uploaded).',
+                params: {
+                  'title': result.title,
+                  'count': '${result.totalQuestionsInTest}',
+                },
+              ),
         duration: AppNotifier.actionDuration,
       );
     }
@@ -1547,7 +1653,9 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                           initialMode: CuetImportMode.newTest,
                         ),
                         icon: const Icon(CupertinoIcons.add_circled, size: 16),
-                        label: const Text('Import JSON'),
+                        label: Text(
+                          context.l10n.t('cuet.importJson', 'Import JSON'),
+                        ),
                       ),
                   ],
                 ),

@@ -161,6 +161,33 @@ abstract final class AppStrings {
     'study.cuetTestsSub': '6 subjects · 60-min mock tests',
     'study.chaptersCompleted': '{done} of {total} chapters completed',
 
+    // CUET JSON Uploader
+    'cuet.importJson': 'Import JSON',
+    'cuet.importTitle': 'Import CUET JSON Batch',
+    'cuet.appendTitle': 'Append Questions to Set',
+    'cuet.importSub':
+        'Additive upload: existing tests & questions are never overwritten.',
+    'cuet.modeFile': 'File',
+    'cuet.modePaste': 'Paste',
+    'cuet.modeUrl': 'URL',
+    'cuet.dropZoneHint': 'Drag & drop .json file here or select below',
+    'cuet.dropZoneMobileHint': 'Tap below to choose a .json file from storage',
+    'cuet.dropZoneActive': 'Drop your .json file to preview',
+    'cuet.selectJsonFile': 'Select JSON File',
+    'cuet.changeJsonFile': 'Choose Another File',
+    'cuet.addAsNewTest': 'Add as New Test',
+    'cuet.appendToExisting': 'Append to Existing',
+    'cuet.questionsReady': '{count} questions ready',
+    'cuet.questionsDetected': '{count} questions detected — {target}',
+    'cuet.validatePreview': 'Validate & Preview',
+    'cuet.uploading': 'Uploading...',
+    'cuet.saveNewSet': 'Add as New Test',
+    'cuet.saveAppend': 'Append to Existing',
+    'cuet.dropInvalidType': 'Only .json files are supported.',
+    'cuet.uploadedNewToast': '{title} saved ({count} questions uploaded).',
+    'cuet.uploadedAppendToast':
+        'Added +{added} new questions ({total} total in test).',
+
     // Notes
     'notes.title': 'Notes',
     'notes.newNote': 'New Note',
@@ -440,6 +467,33 @@ abstract final class AppStrings {
     'study.interactiveLabsSub': 'सिमुलेशन और चरण-दर-चरण व्युत्पत्तियाँ',
     'study.cuetTestsSub': '6 विषय · 60 मिनट के मॉक टेस्ट',
     'study.chaptersCompleted': '{total} में से {done} अध्याय पूरे',
+
+    // CUET JSON Uploader
+    'cuet.importJson': 'JSON जोड़ें',
+    'cuet.importTitle': 'CUET JSON बैच अपलोड करें',
+    'cuet.appendTitle': 'मौजूदा सेट में प्रश्न जोड़ें',
+    'cuet.importSub':
+        'सुरक्षित अपलोड: पुराने टेस्ट और प्रश्न कभी नहीं हटेंगे या ओवरराइट होंगे।',
+    'cuet.modeFile': 'फ़ाइल',
+    'cuet.modePaste': 'पेस्ट',
+    'cuet.modeUrl': 'URL',
+    'cuet.dropZoneHint': 'JSON फ़ाइल यहाँ ड्रैग एंड ड्रॉप करें या नीचे से चुनें',
+    'cuet.dropZoneMobileHint': 'नीचे बटन से अपनी .json फ़ाइल चुनें',
+    'cuet.dropZoneActive': 'प्रीव्यू देखने के लिए .json फ़ाइल यहाँ छोड़ें',
+    'cuet.selectJsonFile': 'JSON फ़ाइल चुनें',
+    'cuet.changeJsonFile': 'दूसरी फ़ाइल चुनें',
+    'cuet.addAsNewTest': 'नए टेस्ट के रूप में जोड़ें',
+    'cuet.appendToExisting': 'मौजूदा टेस्ट में जोड़ें',
+    'cuet.questionsReady': '{count} प्रश्न तैयार',
+    'cuet.questionsDetected': '{count} प्रश्न मिले — {target}',
+    'cuet.validatePreview': 'जाँचें और प्रीव्यू देखें',
+    'cuet.uploading': 'अपलोड हो रहा है...',
+    'cuet.saveNewSet': 'नए टेस्ट के रूप में जोड़ें',
+    'cuet.saveAppend': 'मौजूदा टेस्ट में जोड़ें',
+    'cuet.dropInvalidType': 'केवल .json फ़ाइलें ही समर्थित हैं।',
+    'cuet.uploadedNewToast': '{title} सहेजा गया ({count} प्रश्न अपलोड हुए)।',
+    'cuet.uploadedAppendToast':
+        '+{added} नए प्रश्न जोड़े गए (कुल {total} प्रश्न)।',
 
     // Notes
     'notes.title': 'नोट्स',
