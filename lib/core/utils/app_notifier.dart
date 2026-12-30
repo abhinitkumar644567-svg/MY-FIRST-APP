@@ -134,4 +134,84 @@ class AppNotifier {
     }
     return raw;
   }
+
+  /// Surfaces the exact Firestore error code (e.g. `permission-denied`,
+  /// `unavailable`, `not-found`) with a clear bilingual Hindi/English message
+  /// so chat initiation/send issues are never masked by a generic red toast.
+  static String formatChatError(
+    Object error, {
+    required bool isHindi,
+    String action = 'open',
+  }) {
+    String code = '';
+    String? detail;
+    try {
+      final dynamic dyn = error;
+      final dynamic rawCode = dyn.code;
+      if (rawCode is String && rawCode.trim().isNotEmpty) {
+        code = rawCode.trim().toLowerCase();
+      }
+      final dynamic rawMsg = dyn.message;
+      if (rawMsg is String && rawMsg.trim().isNotEmpty) {
+        detail = rawMsg.trim();
+      }
+    } catch (_) {
+      // Not a plugin exception with `.code` / `.message`.
+    }
+
+    final lower = '${code.isNotEmpty ? code : error.toString()}'.toLowerCase();
+    if (code.isEmpty) {
+      for (final known in const [
+        'permission-denied',
+        'unavailable',
+        'unauthenticated',
+        'not-found',
+        'deadline-exceeded',
+        'resource-exhausted',
+        'invalid-argument',
+        'failed-precondition',
+      ]) {
+        if (lower.contains(known)) {
+          code = known;
+          break;
+        }
+      }
+    }
+
+    final base = switch (code) {
+      'permission-denied' => isHindi
+          ? 'चैट अनुमति अस्वीकृत (permission-denied)। कृपया लॉगिन दोबारा चेक करें।'
+          : 'Chat permission denied (permission-denied). Please sign in again or retry.',
+      'unauthenticated' => isHindi
+          ? 'सत्र समाप्त हो गया (unauthenticated)। कृपया फिर से साइन इन करें।'
+          : 'Session expired (unauthenticated). Please sign in again.',
+      'unavailable' => isHindi
+          ? 'नेटवर्क उपलब्ध नहीं है (unavailable)। इंटरनेट कनेक्शन जांचें।'
+          : 'Service unavailable (unavailable). Check your internet connection.',
+      'not-found' => isHindi
+          ? 'चैट रूम नहीं मिला (not-found)। कृपया दोबारा कोशिश करें।'
+          : 'Chat room not found (not-found). Please try again.',
+      'deadline-exceeded' => isHindi
+          ? 'समय समाप्त हो गया (deadline-exceeded)। कृपया फिर से प्रयास करें।'
+          : 'Request timed out (deadline-exceeded). Please try again.',
+      'resource-exhausted' => isHindi
+          ? 'अभी बहुत अधिक अनुरोध हैं (resource-exhausted)। थोड़ी देर बाद कोशिश करें।'
+          : 'Too many requests (resource-exhausted). Please wait a moment.',
+      'invalid-argument' => isHindi
+          ? 'चैट जानकारी अमान्य है (invalid-argument)।'
+          : 'Invalid chat details (invalid-argument).',
+      _ => action == 'send'
+          ? (isHindi
+              ? 'संदेश नहीं भेजा जा सका${code.isNotEmpty ? ' ($code)' : ''}।'
+              : 'Message could not be sent${code.isNotEmpty ? ' ($code)' : ''}.')
+          : (isHindi
+              ? 'चैट नहीं खुल सकी${code.isNotEmpty ? ' ($code)' : ''}।'
+              : 'Could not open this chat${code.isNotEmpty ? ' ($code)' : ''}.'),
+    };
+
+    if (code.isEmpty && detail != null && detail.length <= 72) {
+      return '$base $detail';
+    }
+    return base;
+  }
 }

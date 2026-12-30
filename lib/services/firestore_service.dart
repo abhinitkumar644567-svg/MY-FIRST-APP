@@ -37,7 +37,14 @@ class FirestoreService {
 
   /// Deterministic sorted room ID so any two students always share 1 room.
   static String directChatIdFor(String uidA, String uidB) {
-    return uidA.compareTo(uidB) < 0 ? '${uidA}_$uidB' : '${uidB}_$uidA';
+    final ids = [uidA.trim(), uidB.trim()]..sort();
+    return ids.join('_');
+  }
+
+  static String _clip(String value, int maxLen) {
+    final trimmed = value.trim();
+    if (trimmed.length <= maxLen) return trimmed;
+    return trimmed.substring(0, maxLen);
   }
 
   // ---------------------------------------------------------------------------
@@ -143,9 +150,14 @@ class FirestoreService {
   // Public Directory & WhatsApp-style Chat (`userDirectory`, `chats`, `groupChats`)
   // ---------------------------------------------------------------------------
 
+  @Deprecated(
+    'Unbounded collection stream — use fetchUserDirectoryPage or searchUserDirectory for 50k+ scalability.',
+  )
   Stream<List<DirectoryUser>> streamUserDirectory() {
     return _db
         .collection(AppConstants.userDirectoryCollection)
+        .orderBy('fullName')
+        .limit(50)
         .snapshots()
         .map((snap) {
       final list = snap.docs
@@ -163,7 +175,7 @@ class FirestoreService {
   /// `userDirectory` using cursor-based pagination (`limit` + `startAfterDocument`).
   /// Private fields (`phone`, `email`) remain strictly isolated in `users/{uid}`.
   Future<DirectoryPage> fetchUserDirectoryPage({
-    int limit = 20,
+    int limit = 25,
     Object? startAfter,
     String? excludeUid,
   }) async {
@@ -193,6 +205,86 @@ class FirestoreService {
     );
   }
 
+  /// Bounded server-side prefix search on `userDirectory` (safe for 50k–60k users).
+  /// Checks exact UID lookup (when query has no spaces) plus case-variant
+  /// `fullName` prefix queries capped strictly at [limit].
+  Future<List<DirectoryUser>> searchUserDirectory({
+    required String query,
+    int limit = 25,
+    String? excludeUid,
+  }) async {
+    final raw = query.trim();
+    if (raw.isEmpty) return const [];
+    final safeLimit = limit.clamp(1, 50);
+    final byUid = <String, DirectoryUser>{};
+
+    // 1. Exact student ID lookup when input looks like a UID token
+    if (!raw.contains(' ') && raw.length >= 6) {
+      try {
+        final doc = await _dirDoc(raw).get().timeout(const Duration(seconds: 6));
+        if (doc.exists) {
+          final user = DirectoryUser.fromFirestore(doc);
+          if (user.accountStatus == 'active' &&
+              (excludeUid == null || user.uid != excludeUid)) {
+            byUid[user.uid] = user;
+          }
+        }
+      } catch (e) {
+        if (kDebugMode) debugPrint('[CHAT_SEARCH_UID_ERR] $e');
+      }
+    }
+
+    // 2. Prefix queries on `fullName` (exact casing + Title-Case fallback)
+    final prefixes = <String>{raw};
+    if (raw.isNotEmpty) {
+      final titled = raw[0].toUpperCase() + raw.substring(1);
+      prefixes.add(titled);
+    }
+
+    for (final prefix in prefixes) {
+      try {
+        final snap = await _db
+            .collection(AppConstants.userDirectoryCollection)
+            .orderBy('fullName')
+            .startAt([prefix])
+            .endAt(['$prefix\uf8ff'])
+            .limit(safeLimit)
+            .get()
+            .timeout(const Duration(seconds: 8));
+        for (final doc in snap.docs) {
+          final user = DirectoryUser.fromFirestore(doc);
+          if (user.accountStatus == 'active' &&
+              (excludeUid == null || user.uid != excludeUid)) {
+            byUid[user.uid] = user;
+          }
+        }
+      } catch (e) {
+        if (kDebugMode) debugPrint('[CHAT_SEARCH_ERR] prefix=$prefix err=$e');
+      }
+    }
+
+    final results = byUid.values.toList()
+      ..sort(
+        (a, b) => a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()),
+      );
+    return results.take(safeLimit).toList();
+  }
+
+  /// Real-time stream of the user's persistent contact/thread index at
+  /// `users/{uid}/contacts` (NO artificial `.limit(20)` cap — handles 150+ contacts).
+  Stream<List<UserContact>> streamUserContacts(String uid) {
+    if (uid.trim().isEmpty) return Stream.value(const []);
+    return _userDoc(uid)
+        .collection(AppConstants.contactsSubcollection)
+        .orderBy('updatedAt', descending: true)
+        .snapshots()
+        .map((snap) {
+      return snap.docs.map(UserContact.fromFirestore).toList();
+    });
+  }
+
+  /// Real-time stream of all 1-to-1 rooms where [uid] is a participant
+  /// (NO artificial `.limit(20)` cap — supports 100–150+ active threads).
   Stream<List<DirectChatRoom>> streamDirectChats(String uid) {
     return _db
         .collection(AppConstants.chatsCollection)
@@ -209,26 +301,88 @@ class FirestoreService {
     required UserProfile me,
     required DirectoryUser peer,
   }) async {
-    final chatId = directChatIdFor(me.uid, peer.uid);
-    final ref = _db.collection(AppConstants.chatsCollection).doc(chatId);
-    final snap = await ref.get();
-    final participants = [me.uid, peer.uid]..sort();
-    if (!snap.exists) {
-      await ref.set({
-        'participants': participants,
-        'participantNames': {
-          me.uid: me.fullName.isEmpty ? 'Student' : me.fullName,
-          peer.uid: peer.fullName,
-        },
-        'participantGrades': {
-          me.uid: me.grade ?? 'Student',
-          peer.uid: peer.grade,
-        },
-        'lastMessage': '',
-        'lastSenderId': '',
-        'lastMessageAt': FieldValue.serverTimestamp(),
-      });
+    final myUid = me.uid.trim();
+    final peerUid = peer.uid.trim();
+    if (myUid.isEmpty || peerUid.isEmpty || myUid == peerUid) {
+      throw FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'invalid-argument',
+        message: 'Invalid chat participants.',
+      );
     }
+
+    final chatId = directChatIdFor(myUid, peerUid);
+    final participants = [myUid, peerUid]..sort();
+    final ref = _db.collection(AppConstants.chatsCollection).doc(chatId);
+
+    final myName = _clip(me.fullName.isEmpty ? 'Student' : me.fullName, 120);
+    final peerName =
+        _clip(peer.fullName.isEmpty ? 'Student' : peer.fullName, 120);
+    final myGrade = _clip(
+      (me.grade?.trim().isNotEmpty ?? false) ? me.grade! : 'Student',
+      120,
+    );
+    final peerGrade = _clip(
+      peer.grade.trim().isNotEmpty ? peer.grade : 'Student',
+      120,
+    );
+    final myEmail = _clip(me.email.trim().toLowerCase(), 254);
+
+    try {
+      final snap = await ref.get();
+      if (!snap.exists) {
+        await ref.set({
+          'participants': participants,
+          'participantNames': {
+            myUid: myName,
+            peerUid: peerName,
+          },
+          'participantGrades': {
+            myUid: myGrade,
+            peerUid: peerGrade,
+          },
+          if (myEmail.isNotEmpty)
+            'participantEmails': {
+              myUid: myEmail,
+            },
+          'lastMessage': '',
+          'lastSenderId': '',
+          'lastMessageSenderId': '',
+          'lastMessageAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+    } on FirebaseException catch (e) {
+      if (kDebugMode) {
+        debugPrint(
+          '[CHAT_INIT_ERR] chatId=$chatId code=${e.code} message=${e.message}',
+        );
+      }
+      rethrow;
+    }
+
+    // Persist peer into caller's Chats contact index immediately so started
+    // conversations stay visible across restarts even before the first message.
+    try {
+      await _userDoc(myUid)
+          .collection(AppConstants.contactsSubcollection)
+          .doc(peerUid)
+          .set({
+        'peerUid': peerUid,
+        'chatId': chatId,
+        'displayName': peerName,
+        'grade': peerGrade,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } on FirebaseException catch (e) {
+      if (kDebugMode) {
+        debugPrint(
+          '[CHAT_CONTACT_INIT_ERR] uid=$myUid peer=$peerUid code=${e.code} message=${e.message}',
+        );
+      }
+    }
+
     return chatId;
   }
 
@@ -253,36 +407,110 @@ class FirestoreService {
     required String peerGrade,
     required String text,
   }) async {
-    final cleanText = text.trim();
+    final cleanText = _clip(text, 2000);
     if (cleanText.isEmpty) return;
 
-    final roomRef = _db.collection(AppConstants.chatsCollection).doc(chatId);
-    final msgRef = roomRef.collection(AppConstants.messagesSubcollection).doc();
-    final batch = _db.batch();
+    final myUid = sender.uid.trim();
+    final otherUid = peerUid.trim();
+    final resolvedChatId =
+        chatId.trim().isNotEmpty ? chatId.trim() : directChatIdFor(myUid, otherUid);
+    final participants = [myUid, otherUid]..sort();
 
+    final safeSenderName =
+        _clip(sender.fullName.isEmpty ? 'Student' : sender.fullName, 120);
+    final safePeerName = _clip(peerName.isEmpty ? 'Student' : peerName, 120);
+    final safeSenderGrade = _clip(
+      (sender.grade?.trim().isNotEmpty ?? false) ? sender.grade! : 'Student',
+      120,
+    );
+    final safePeerGrade =
+        _clip(peerGrade.trim().isNotEmpty ? peerGrade : 'Student', 120);
+    final safeSenderEmail = _clip(sender.email.trim().toLowerCase(), 254);
+
+    final roomRef =
+        _db.collection(AppConstants.chatsCollection).doc(resolvedChatId);
+    final msgRef = roomRef.collection(AppConstants.messagesSubcollection).doc();
+    final myContactRef = _userDoc(myUid)
+        .collection(AppConstants.contactsSubcollection)
+        .doc(otherUid);
+    final peerContactRef = _userDoc(otherUid)
+        .collection(AppConstants.contactsSubcollection)
+        .doc(myUid);
+
+    final batch = _db.batch();
+    // Atomic upsert (never `batch.update` — prevents NOT_FOUND on first message
+    // or race conditions). `createdAt` is omitted so existing rooms keep it immutable.
+    batch.set(
+      roomRef,
+      {
+        'participants': participants,
+        'participantNames': {
+          myUid: safeSenderName,
+          otherUid: safePeerName,
+        },
+        'participantGrades': {
+          myUid: safeSenderGrade,
+          otherUid: safePeerGrade,
+        },
+        if (safeSenderEmail.isNotEmpty)
+          'participantEmails': {
+            myUid: safeSenderEmail,
+          },
+        'lastMessage': cleanText,
+        'lastSenderId': myUid,
+        'lastMessageSenderId': myUid,
+        'lastMessageAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
     batch.set(msgRef, {
-      'senderId': sender.uid,
-      'senderName': sender.fullName.isEmpty ? 'Student' : sender.fullName,
-      'senderGrade': sender.grade ?? 'Student',
+      'senderId': myUid,
+      'senderName': safeSenderName,
+      'senderGrade': safeSenderGrade,
       'text': cleanText,
       'createdAt': FieldValue.serverTimestamp(),
       'isDeleted': false,
       'deletedFor': const <String>[],
     });
-    batch.update(roomRef, {
-      'participantNames': {
-        sender.uid: sender.fullName.isEmpty ? 'Student' : sender.fullName,
-        peerUid: peerName,
+    batch.set(
+      myContactRef,
+      {
+        'peerUid': otherUid,
+        'chatId': resolvedChatId,
+        'displayName': safePeerName,
+        'grade': safePeerGrade,
+        'lastMessage': cleanText,
+        'lastSenderId': myUid,
+        'updatedAt': FieldValue.serverTimestamp(),
       },
-      'participantGrades': {
-        sender.uid: sender.grade ?? 'Student',
-        peerUid: peerGrade,
+      SetOptions(merge: true),
+    );
+    batch.set(
+      peerContactRef,
+      {
+        'peerUid': myUid,
+        'chatId': resolvedChatId,
+        'displayName': safeSenderName,
+        'grade': safeSenderGrade,
+        if (safeSenderEmail.isNotEmpty) 'email': safeSenderEmail,
+        'lastMessage': cleanText,
+        'lastSenderId': myUid,
+        'updatedAt': FieldValue.serverTimestamp(),
       },
-      'lastMessage': cleanText,
-      'lastSenderId': sender.uid,
-      'lastMessageAt': FieldValue.serverTimestamp(),
-    });
-    await batch.commit();
+      SetOptions(merge: true),
+    );
+
+    try {
+      await batch.commit();
+    } on FirebaseException catch (e) {
+      if (kDebugMode) {
+        debugPrint(
+          '[CHAT_SEND_ERR] chatId=$resolvedChatId code=${e.code} message=${e.message}',
+        );
+      }
+      rethrow;
+    }
   }
 
   Future<void> deleteDirectMessage({

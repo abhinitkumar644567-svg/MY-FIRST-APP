@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/app_notifier.dart';
 import '../../../core/widgets/glass_surface.dart';
@@ -28,11 +30,98 @@ List<DirectChatRoom> filterActiveChatRooms({
   final q = query.trim().toLowerCase();
   final active = rooms.where((r) => r.lastMessage.trim().isNotEmpty).where((r) {
     if (q.isEmpty) return true;
+    final peer = r.peerUid(myUid);
+    final email = (r.participantEmails[peer] ?? '').toLowerCase();
     return r.peerName(myUid).toLowerCase().contains(q) ||
+        r.peerGrade(myUid).toLowerCase().contains(q) ||
+        email.contains(q) ||
         r.lastMessage.toLowerCase().contains(q);
   }).toList()
     ..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
   return active;
+}
+
+/// Merges live `chats` rooms with persistent `users/{uid}/contacts` entries
+/// without duplicates and with NO artificial cap (supports 100–150+ threads).
+/// Includes initiated threads even before the first message so started chats
+/// persist in the Chats tab across restarts and directory pagination.
+List<DirectChatRoom> mergeActiveChatThreads({
+  required List<DirectChatRoom> rooms,
+  required List<UserContact> contacts,
+  required String myUid,
+  String query = '',
+}) {
+  final byChatId = <String, DirectChatRoom>{};
+
+  for (final room in rooms) {
+    final peer = room.peerUid(myUid);
+    if (peer.isEmpty || peer == myUid) continue;
+    final id = room.chatId.trim().isNotEmpty
+        ? room.chatId.trim()
+        : FirestoreService.directChatIdFor(myUid, peer);
+    byChatId[id] = room;
+  }
+
+  for (final contact in contacts) {
+    if (contact.peerUid.isEmpty || contact.peerUid == myUid) continue;
+    final id = contact.chatId.trim().isNotEmpty
+        ? contact.chatId.trim()
+        : FirestoreService.directChatIdFor(myUid, contact.peerUid);
+    final existing = byChatId[id];
+    if (existing == null) {
+      byChatId[id] = contact.toDirectChatRoom(myUid);
+    } else {
+      final useContactLast =
+          contact.lastMessage.trim().isNotEmpty &&
+              (existing.lastMessage.trim().isEmpty ||
+                  contact.updatedAt.isAfter(existing.lastMessageAt));
+      final mergedNames = Map<String, String>.from(existing.participantNames);
+      if ((mergedNames[contact.peerUid]?.trim().isEmpty ?? true) &&
+          contact.displayName.trim().isNotEmpty) {
+        mergedNames[contact.peerUid] = contact.displayName.trim();
+      }
+      final mergedGrades = Map<String, String>.from(existing.participantGrades);
+      if ((mergedGrades[contact.peerUid]?.trim().isEmpty ?? true) &&
+          contact.grade.trim().isNotEmpty) {
+        mergedGrades[contact.peerUid] = contact.grade.trim();
+      }
+      final mergedEmails = Map<String, String>.from(existing.participantEmails);
+      if ((mergedEmails[contact.peerUid]?.trim().isEmpty ?? true) &&
+          contact.email.trim().isNotEmpty) {
+        mergedEmails[contact.peerUid] = contact.email.trim();
+      }
+      byChatId[id] = DirectChatRoom(
+        chatId: id,
+        participants: existing.participants.isNotEmpty
+            ? existing.participants
+            : ([myUid, contact.peerUid]..sort()),
+        participantNames: mergedNames,
+        participantGrades: mergedGrades,
+        participantEmails: mergedEmails,
+        lastMessage:
+            useContactLast ? contact.lastMessage : existing.lastMessage,
+        lastSenderId:
+            useContactLast ? contact.lastSenderId : existing.lastSenderId,
+        lastMessageAt: contact.updatedAt.isAfter(existing.lastMessageAt)
+            ? contact.updatedAt
+            : existing.lastMessageAt,
+        createdAt: existing.createdAt ?? contact.createdAt,
+      );
+    }
+  }
+
+  final q = query.trim().toLowerCase();
+  final merged = byChatId.values.where((r) {
+    if (q.isEmpty) return true;
+    final peer = r.peerUid(myUid);
+    final email = (r.participantEmails[peer] ?? '').toLowerCase();
+    return r.peerName(myUid).toLowerCase().contains(q) ||
+        r.peerGrade(myUid).toLowerCase().contains(q) ||
+        email.contains(q) ||
+        r.lastMessage.toLowerCase().contains(q);
+  }).toList()
+    ..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+  return merged;
 }
 
 /// Returns ONLY known contacts / initiated connections who do NOT yet have an
@@ -119,13 +208,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
   int _selectedSegment = 0; // 0 = Chats, 1 = People
   String _searchQuery = '';
 
-  static const int _peoplePageSize = 20;
+  static const int _peoplePageSize = 25;
 
   GroupChatSummary? _groupSummary;
   List<DirectChatRoom> _directRooms = const [];
+  List<UserContact> _userContacts = const [];
   List<DirectoryUser> _knownContacts = const [];
-  List<DirectoryUser> _directoryCache = const [];
   List<DirectoryUser> _pagedUsers = const [];
+  List<DirectoryUser> _peopleSearchResults = const [];
+  bool _searchingPeople = false;
+  Timer? _peopleSearchTimer;
+  int _peopleSearchToken = 0;
+
   Object? _peopleCursor;
   bool _hasMorePeople = true;
   bool _loadingPeople = false;
@@ -135,7 +229,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   StreamSubscription<GroupChatSummary?>? _groupSub;
   StreamSubscription<List<DirectChatRoom>>? _directSub;
-  StreamSubscription<List<DirectoryUser>>? _directorySub;
+  StreamSubscription<List<UserContact>>? _contactsSub;
   bool _streamsBound = false;
 
   @override
@@ -160,8 +254,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.profile.uid != widget.profile.uid) {
       _cancelStreams();
+      _peopleSearchTimer?.cancel();
       _cacheLoaded = false;
+      _userContacts = const [];
+      _directRooms = const [];
       _pagedUsers = const [];
+      _peopleSearchResults = const [];
       _peopleCursor = null;
       _hasMorePeople = true;
       unawaited(_hydrateCache());
@@ -182,6 +280,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   @override
   void dispose() {
     _cancelStreams();
+    _peopleSearchTimer?.cancel();
     _peopleScrollController.removeListener(_onPeopleScroll);
     _searchController.dispose();
     _chatsScrollController.dispose();
@@ -191,10 +290,56 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   void _onPeopleScroll() {
     if (_selectedSegment != 1 || !_peopleScrollController.hasClients) return;
+    if (_searchQuery.length >= 2) return;
     if (_loadingPeople || _loadingMorePeople || !_hasMorePeople) return;
     final pos = _peopleScrollController.position;
     if (pos.pixels >= pos.maxScrollExtent - 200) {
       unawaited(_loadMorePeople());
+    }
+  }
+
+  void _onSearchChanged(String raw) {
+    final normalized = raw.trim().toLowerCase();
+    setState(() {
+      _searchQuery = normalized;
+      if (normalized.length < 2) {
+        _peopleSearchResults = const [];
+        _searchingPeople = false;
+      }
+    });
+    _peopleSearchTimer?.cancel();
+    if (_selectedSegment == 1 && normalized.length >= 2) {
+      _peopleSearchTimer = Timer(
+        const Duration(milliseconds: 280),
+        () => unawaited(_runPeopleSearch(raw.trim())),
+      );
+    }
+  }
+
+  Future<void> _runPeopleSearch(String rawQuery) async {
+    final trimmed = rawQuery.trim();
+    if (trimmed.length < 2 || !mounted) return;
+    final token = ++_peopleSearchToken;
+    final uid = widget.profile.uid;
+    final firestore = context.read<FirestoreService>();
+    setState(() => _searchingPeople = true);
+    try {
+      final results = await firestore.searchUserDirectory(
+        query: trimmed,
+        limit: 25,
+        excludeUid: uid,
+      );
+      if (!mounted || token != _peopleSearchToken || widget.profile.uid != uid) {
+        return;
+      }
+      setState(() {
+        _peopleSearchResults = results;
+        _searchingPeople = false;
+      });
+    } catch (e) {
+      if (kDebugMode) debugPrint('[PEOPLE_SEARCH_ERR] $e');
+      if (!mounted || token != _peopleSearchToken) return;
+      setState(() => _searchingPeople = false);
     }
   }
 
@@ -231,6 +376,20 @@ class _ChatsScreenState extends State<ChatsScreen> {
       }
       _cacheLoaded = true;
     });
+  }
+
+  void _persistMergedChats(String uid) {
+    final merged = mergeActiveChatThreads(
+      rooms: _directRooms,
+      contacts: _userContacts,
+      myUid: uid,
+    );
+    unawaited(
+      _prefs.saveCachedDirectChats(
+        uid,
+        merged.map((r) => r.toCacheJson()).toList(),
+      ),
+    );
   }
 
   Future<void> _refreshPeople([FirestoreService? overrideFirestore]) async {
@@ -334,7 +493,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
           unawaited(_prefs.saveCachedGroupSummary(summary.toCacheJson()));
         }
       },
-      onError: (_) {},
+      onError: (Object e) {
+        if (kDebugMode) debugPrint('[GROUP_SUMMARY_STREAM_ERR] $e');
+      },
     );
 
     _directSub = firestore.streamDirectChats(uid).listen(
@@ -343,22 +504,22 @@ class _ChatsScreenState extends State<ChatsScreen> {
           ..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
         if (!mounted) return;
         setState(() => _directRooms = sorted);
-        unawaited(
-          _prefs.saveCachedDirectChats(
-            uid,
-            sorted.map((r) => r.toCacheJson()).toList(),
-          ),
-        );
+        _persistMergedChats(uid);
       },
-      onError: (_) {},
+      onError: (Object e) {
+        if (kDebugMode) debugPrint('[DIRECT_CHATS_STREAM_ERR] $e');
+      },
     );
 
-    _directorySub = firestore.streamUserDirectory().listen(
-      (users) {
+    _contactsSub = firestore.streamUserContacts(uid).listen(
+      (contacts) {
         if (!mounted) return;
-        setState(() => _directoryCache = users);
+        setState(() => _userContacts = contacts);
+        _persistMergedChats(uid);
       },
-      onError: (_) {},
+      onError: (Object e) {
+        if (kDebugMode) debugPrint('[USER_CONTACTS_STREAM_ERR] $e');
+      },
     );
   }
 
@@ -367,8 +528,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _groupSub = null;
     _directSub?.cancel();
     _directSub = null;
-    _directorySub?.cancel();
-    _directorySub = null;
+    _contactsSub?.cancel();
+    _contactsSub = null;
     _streamsBound = false;
   }
 
@@ -398,38 +559,61 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   Future<void> _openDirectWithPeer(DirectoryUser peer) async {
+    final firestore = context.read<FirestoreService>();
+    final isHindi = context.readL10n.isHindi;
+    final cleanGrade = peer.grade.trim().isNotEmpty ? peer.grade.trim() : 'Student';
     try {
-      await _prefs.upsertKnownContact(widget.profile.uid, peer.toCacheJson());
-      if (mounted && !_knownContacts.any((c) => c.uid == peer.uid)) {
-        setState(() => _knownContacts = [..._knownContacts, peer]);
-      }
-      if (!mounted) return;
-      final firestore = context.read<FirestoreService>();
       final chatId = await firestore.ensureDirectChat(
         me: widget.profile,
         peer: peer,
       );
-      if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => ChatRoomScreen.direct(
-            me: widget.profile,
-            chatId: chatId,
-            peerUid: peer.uid,
-            peerName: peer.fullName,
-            peerGrade: peer.subtitle,
+      await _prefs.upsertKnownContact(widget.profile.uid, peer.toCacheJson());
+      if (mounted) {
+        final now = DateTime.now();
+        setState(() {
+          if (!_knownContacts.any((c) => c.uid == peer.uid)) {
+            _knownContacts = [..._knownContacts, peer];
+          }
+          if (!_userContacts.any((c) => c.peerUid == peer.uid)) {
+            _userContacts = [
+              UserContact(
+                peerUid: peer.uid,
+                chatId: chatId,
+                displayName: peer.fullName,
+                grade: cleanGrade,
+                updatedAt: now,
+                createdAt: now,
+              ),
+              ..._userContacts,
+            ];
+          }
+        });
+        _persistMergedChats(widget.profile.uid);
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => ChatRoomScreen.direct(
+              me: widget.profile,
+              chatId: chatId,
+              peerUid: peer.uid,
+              peerName: peer.fullName,
+              peerGrade: cleanGrade,
+            ),
           ),
-        ),
-      );
+        );
+      }
     } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[CHAT_OPEN_ERR] peer=${peer.uid} err=$e');
+      }
       if (mounted) {
         AppNotifier.showOnce(
           context,
           key: 'chat_open_error',
           isError: true,
-          message: AppNotifier.sanitizeErrorMessage(
+          message: AppNotifier.formatChatError(
             e,
-            fallback: 'Could not open this chat right now.',
+            isHindi: isHindi,
+            action: 'open',
           ),
         );
       }
@@ -438,12 +622,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   void _openExistingDirect(DirectChatRoom room) {
     final myUid = widget.profile.uid;
+    final peerUid = room.peerUid(myUid);
+    final resolvedChatId = room.chatId.trim().isNotEmpty
+        ? room.chatId.trim()
+        : FirestoreService.directChatIdFor(myUid, peerUid);
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ChatRoomScreen.direct(
           me: widget.profile,
-          chatId: room.chatId,
-          peerUid: room.peerUid(myUid),
+          chatId: resolvedChatId,
+          peerUid: peerUid,
           peerName: room.peerName(myUid),
           peerGrade: room.peerGrade(myUid),
         ),
@@ -477,29 +665,50 @@ class _ChatsScreenState extends State<ChatsScreen> {
     });
   }
 
-  /// Opens a privacy-safe modal to add a known friend/contact by exact
-  /// Student ID or full name (requires 3+ characters; never lists strangers).
+  /// Opens a scalable modal to find a registered student by name prefix or
+  /// exact Student ID using a bounded server-side Firestore query (max 12).
   void _showAddContactSheet() {
     final queryCtrl = TextEditingController();
+    final firestore = context.read<FirestoreService>();
+    Timer? debounce;
+    List<DirectoryUser> matches = const [];
+    bool searching = false;
+    int reqToken = 0;
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (sheetCtx, setSheetState) {
-            final q = queryCtrl.text.trim().toLowerCase();
+            final q = queryCtrl.text.trim();
             final alreadySaved = _knownContacts.map((c) => c.uid).toSet();
-            final matches = q.length < 3
-                ? const <DirectoryUser>[]
-                : _directoryCache
-                    .where((u) => u.uid != widget.profile.uid)
-                    .where(
-                      (u) =>
-                          u.uid.toLowerCase() == q ||
-                          u.fullName.toLowerCase().contains(q),
-                    )
-                    .take(8)
-                    .toList();
+
+            void onQueryChanged(String value) {
+              debounce?.cancel();
+              final trimmed = value.trim();
+              if (trimmed.length < 3) {
+                setSheetState(() {
+                  matches = const [];
+                  searching = false;
+                });
+                return;
+              }
+              setSheetState(() => searching = true);
+              debounce = Timer(const Duration(milliseconds: 280), () async {
+                final token = ++reqToken;
+                final results = await firestore.searchUserDirectory(
+                  query: trimmed,
+                  limit: 12,
+                  excludeUid: widget.profile.uid,
+                );
+                if (!sheetCtx.mounted || token != reqToken) return;
+                setSheetState(() {
+                  matches = results;
+                  searching = false;
+                });
+              });
+            }
 
             return Padding(
               padding: EdgeInsets.fromLTRB(
@@ -525,7 +734,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   TextField(
                     controller: queryCtrl,
                     autofocus: true,
-                    onChanged: (_) => setSheetState(() {}),
+                    onChanged: onQueryChanged,
                     decoration: const InputDecoration(
                       hintText: 'Friend name or Student ID...',
                       prefixIcon: Icon(CupertinoIcons.search, size: 18),
@@ -538,6 +747,17 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       child: Text(
                         'Unknown public profiles stay hidden for privacy.',
                         style: sheetCtx.textStyles.labelSmall,
+                      ),
+                    )
+                  else if (searching)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 18),
+                      child: Center(
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2.2),
+                        ),
                       ),
                     )
                   else if (matches.isEmpty)
@@ -622,7 +842,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
           },
         );
       },
-    ).whenComplete(queryCtrl.dispose);
+    ).whenComplete(() {
+      debounce?.cancel();
+      queryCtrl.dispose();
+    });
   }
 
   /// Shows a known contact's details + Start Chat / Remove actions.
@@ -874,8 +1097,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: _searchController,
-                  onChanged: (v) =>
-                      setState(() => _searchQuery = v.trim().toLowerCase()),
+                  onChanged: _onSearchChanged,
                   decoration: InputDecoration(
                     hintText: _selectedSegment == 0
                         ? 'Search active chats...'
@@ -889,7 +1111,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             ),
                             onPressed: () {
                               _searchController.clear();
-                              setState(() => _searchQuery = '');
+                              _onSearchChanged('');
                             },
                           )
                         : null,
@@ -907,7 +1129,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     backgroundColor: context.glass.cardMuted,
                     thumbColor: context.glass.cardSurface,
                     onValueChanged: (val) {
-                      if (val != null) setState(() => _selectedSegment = val);
+                      if (val != null) {
+                        setState(() => _selectedSegment = val);
+                        if (val == 1 && _searchQuery.length >= 2) {
+                          unawaited(
+                            _runPeopleSearch(_searchController.text.trim()),
+                          );
+                        }
+                      }
                     },
                     children: {
                       0: Padding(
@@ -958,8 +1187,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final group = _groupSummary;
     final matchesGroup = _searchQuery.isEmpty ||
         'aartav community group'.contains(_searchQuery);
-    final activeRooms = filterActiveChatRooms(
+    final activeRooms = mergeActiveChatThreads(
       rooms: _directRooms,
+      contacts: _userContacts,
       myUid: widget.profile.uid,
       query: _searchQuery,
     );
@@ -1104,10 +1334,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                 ],
                                 Expanded(
                                   child: Text(
-                                    room.lastMessage,
+                                    room.lastMessage.trim().isNotEmpty
+                                        ? room.lastMessage
+                                        : 'Tap to start chatting',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: context.textStyles.bodySmall,
+                                    style: context.textStyles.bodySmall?.copyWith(
+                                      fontStyle: room.lastMessage.trim().isEmpty
+                                          ? FontStyle.italic
+                                          : FontStyle.normal,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -1168,28 +1404,42 @@ class _ChatsScreenState extends State<ChatsScreen> {
     for (final u in _pagedUsers) {
       if (u.uid.isNotEmpty && u.uid != myUid) byUid[u.uid] = u;
     }
-    // Live stream fallback when cache/paged list hasn't populated yet.
-    if (byUid.isEmpty) {
-      for (final u in _directoryCache) {
-        if (u.uid.isNotEmpty && u.uid != myUid) byUid[u.uid] = u;
+    for (final u in _peopleSearchResults) {
+      if (u.uid.isNotEmpty && u.uid != myUid) byUid[u.uid] = u;
+    }
+
+    // Known peer emails (participant-scoped only; never exposed publicly).
+    final knownEmails = <String, String>{};
+    for (final c in _userContacts) {
+      if (c.email.trim().isNotEmpty) {
+        knownEmails[c.peerUid] = c.email.trim().toLowerCase();
       }
+    }
+    for (final r in _directRooms) {
+      final peer = r.peerUid(myUid);
+      final email = r.participantEmails[peer]?.trim().toLowerCase() ?? '';
+      if (email.isNotEmpty) knownEmails[peer] = email;
     }
 
     final q = _searchQuery.trim().toLowerCase();
     final peers = byUid.values.where((u) {
       if (q.isEmpty) return true;
+      final email = knownEmails[u.uid] ?? '';
       return u.fullName.toLowerCase().contains(q) ||
           u.grade.toLowerCase().contains(q) ||
           u.board.toLowerCase().contains(q) ||
           u.section.toLowerCase().contains(q) ||
-          u.uid.toLowerCase().contains(q);
+          u.uid.toLowerCase().contains(q) ||
+          email.contains(q);
     }).toList()
       ..sort(
         (a, b) => a.fullName.toLowerCase().compareTo(b.fullName.toLowerCase()),
       );
 
-    final showFooter = _loadingMorePeople || _hasMorePeople || _peopleLoadFailed;
-    final showInitialLoader = _loadingPeople && peers.isEmpty;
+    final showFooter = q.length < 2 &&
+        (_loadingMorePeople || _hasMorePeople || _peopleLoadFailed);
+    final showInitialLoader =
+        (_loadingPeople || _searchingPeople) && peers.isEmpty;
 
     return RefreshIndicator(
       onRefresh: _handleRefresh,

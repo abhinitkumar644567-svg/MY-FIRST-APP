@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/app_notifier.dart';
 import '../../../core/widgets/glass_surface.dart';
@@ -205,6 +207,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     final firestore = context.read<FirestoreService>();
     final messenger = ScaffoldMessenger.of(context);
+    final isHindi = context.readL10n.isHindi;
     try {
       if (widget.isGroup) {
         await firestore.sendGroupMessage(
@@ -227,6 +230,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         });
       }
     } catch (e) {
+      if (kDebugMode) {
+        debugPrint(
+          '[CHAT_SEND_ROOM_ERR] isGroup=${widget.isGroup} chatId=${widget.chatId} err=$e',
+        );
+      }
       if (mounted) {
         setState(() {
           final idx = _optimisticMessages.indexWhere((m) => m.id == tempId);
@@ -247,9 +255,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         messenger,
         key: 'chat_send_failed',
         isError: true,
-        message: AppNotifier.sanitizeErrorMessage(
+        message: AppNotifier.formatChatError(
           e,
-          fallback: 'Message could not be sent. Tap the bubble to retry.',
+          isHindi: isHindi,
+          action: 'send',
         ),
       );
     }

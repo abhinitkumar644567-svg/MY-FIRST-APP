@@ -98,18 +98,22 @@ class DirectChatRoom {
     required this.participants,
     required this.participantNames,
     required this.participantGrades,
+    this.participantEmails = const {},
     this.lastMessage = '',
     this.lastSenderId = '',
     required this.lastMessageAt,
+    this.createdAt,
   });
 
   final String chatId;
   final List<String> participants;
   final Map<String, String> participantNames;
   final Map<String, String> participantGrades;
+  final Map<String, String> participantEmails;
   final String lastMessage;
   final String lastSenderId;
   final DateTime lastMessageAt;
+  final DateTime? createdAt;
 
   String peerUid(String currentUid) {
     return participants.firstWhere(
@@ -137,6 +141,7 @@ class DirectChatRoom {
     final rawParticipants = data['participants'];
     final rawNames = data['participantNames'];
     final rawGrades = data['participantGrades'];
+    final rawEmails = data['participantEmails'];
 
     return DirectChatRoom(
       chatId: doc.id,
@@ -149,9 +154,16 @@ class DirectChatRoom {
       participantGrades: rawGrades is Map
           ? rawGrades.map((k, v) => MapEntry(k.toString(), v.toString()))
           : const {},
+      participantEmails: rawEmails is Map
+          ? rawEmails.map((k, v) => MapEntry(k.toString(), v.toString()))
+          : const {},
       lastMessage: (data['lastMessage'] as String?) ?? '',
-      lastSenderId: (data['lastSenderId'] as String?) ?? '',
-      lastMessageAt: _parseChatDate(data['lastMessageAt']),
+      lastSenderId: (data['lastMessageSenderId'] as String?)?.isNotEmpty == true
+          ? (data['lastMessageSenderId'] as String)
+          : ((data['lastSenderId'] as String?) ?? ''),
+      lastMessageAt: _parseChatDate(data['updatedAt'] ?? data['lastMessageAt']),
+      createdAt:
+          data['createdAt'] == null ? null : _parseChatDate(data['createdAt']),
     );
   }
 
@@ -160,16 +172,20 @@ class DirectChatRoom {
         'participants': participants,
         'participantNames': participantNames,
         'participantGrades': participantGrades,
+        'participantEmails': participantEmails,
         'lastMessage': lastMessage,
         'lastSenderId': lastSenderId,
         'lastMessageAt': lastMessageAt.millisecondsSinceEpoch,
+        if (createdAt != null) 'createdAt': createdAt!.millisecondsSinceEpoch,
       };
 
   factory DirectChatRoom.fromCacheJson(Map<String, dynamic> data) {
     final rawParticipants = data['participants'];
     final rawNames = data['participantNames'];
     final rawGrades = data['participantGrades'];
+    final rawEmails = data['participantEmails'];
     final ms = (data['lastMessageAt'] as num?)?.toInt();
+    final createdMs = (data['createdAt'] as num?)?.toInt();
     return DirectChatRoom(
       chatId: (data['chatId'] as String?) ?? '',
       participants: rawParticipants is List
@@ -181,12 +197,96 @@ class DirectChatRoom {
       participantGrades: rawGrades is Map
           ? rawGrades.map((k, v) => MapEntry(k.toString(), v.toString()))
           : const {},
+      participantEmails: rawEmails is Map
+          ? rawEmails.map((k, v) => MapEntry(k.toString(), v.toString()))
+          : const {},
       lastMessage: (data['lastMessage'] as String?) ?? '',
       lastSenderId: (data['lastSenderId'] as String?) ?? '',
       lastMessageAt:
           ms != null ? DateTime.fromMillisecondsSinceEpoch(ms) : DateTime.now(),
+      createdAt: createdMs != null
+          ? DateTime.fromMillisecondsSinceEpoch(createdMs)
+          : null,
     );
   }
+}
+
+/// Persistent per-user contact/thread entry stored at
+/// `users/{uid}/contacts/{peerUid}` so 100–150+ active conversations always
+/// remain accessible in the Chats tab across restarts and devices.
+class UserContact {
+  const UserContact({
+    required this.peerUid,
+    required this.chatId,
+    required this.displayName,
+    this.grade = '',
+    this.email = '',
+    this.lastMessage = '',
+    this.lastSenderId = '',
+    required this.updatedAt,
+    this.createdAt,
+  });
+
+  final String peerUid;
+  final String chatId;
+  final String displayName;
+  final String grade;
+  final String email;
+  final String lastMessage;
+  final String lastSenderId;
+  final DateTime updatedAt;
+  final DateTime? createdAt;
+
+  DirectChatRoom toDirectChatRoom(String myUid) {
+    final participants = [myUid, peerUid]..sort();
+    return DirectChatRoom(
+      chatId: chatId,
+      participants: participants,
+      participantNames: {
+        peerUid: displayName.isEmpty ? 'Student' : displayName,
+      },
+      participantGrades: {
+        peerUid: grade,
+      },
+      participantEmails: {
+        if (email.isNotEmpty) peerUid: email,
+      },
+      lastMessage: lastMessage,
+      lastSenderId: lastSenderId,
+      lastMessageAt: updatedAt,
+      createdAt: createdAt,
+    );
+  }
+
+  factory UserContact.fromFirestore(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final data = doc.data() ?? const <String, dynamic>{};
+    return UserContact(
+      peerUid: (data['peerUid'] as String?) ?? doc.id,
+      chatId: (data['chatId'] as String?) ?? '',
+      displayName: (data['displayName'] as String?) ?? 'Student',
+      grade: (data['grade'] as String?) ?? '',
+      email: (data['email'] as String?) ?? '',
+      lastMessage: (data['lastMessage'] as String?) ?? '',
+      lastSenderId: (data['lastSenderId'] as String?) ?? '',
+      updatedAt: _parseChatDate(data['updatedAt']),
+      createdAt:
+          data['createdAt'] == null ? null : _parseChatDate(data['createdAt']),
+    );
+  }
+
+  Map<String, dynamic> toCacheJson() => {
+        'peerUid': peerUid,
+        'chatId': chatId,
+        'displayName': displayName,
+        'grade': grade,
+        'email': email,
+        'lastMessage': lastMessage,
+        'lastSenderId': lastSenderId,
+        'updatedAt': updatedAt.millisecondsSinceEpoch,
+        if (createdAt != null) 'createdAt': createdAt!.millisecondsSinceEpoch,
+      };
 }
 
 /// Summary metadata for the shared AARTAV Group Chat (`groupChats/main`).

@@ -47,11 +47,15 @@ rules_version = '2';
 // Document ID: Deterministic sorted pair `${uidA}_${uidB}` where uidA < uidB
 // Fields:
 //   - participants: list (required, immutable, size 2, distinct strings 1..128 chars, sorted)
-//   - participantNames: map (required, <= 2 entries, keys subset of participants, string values 0..120 chars)
-//   - participantGrades: map (required, <= 2 entries, keys subset of participants, string values 0..60 chars)
+//   - participantNames: map (optional, <= 2 entries, keys subset of participants, string values 0..120 chars)
+//   - participantGrades: map (optional, <= 2 entries, keys subset of participants, string values 0..120 chars)
+//   - participantEmails: map (optional, <= 2 entries, keys subset of participants, string values 0..254 chars)
 //   - lastMessage: string (required, 0..2000 chars)
-//   - lastSenderId: string (required, 0..128 chars; '' or auth.uid on create, auth.uid on update)
-//   - lastMessageAt: timestamp (required, must equal request.time)
+//   - lastSenderId: string (optional, 0..128 chars; '' or auth.uid on create/change)
+//   - lastMessageSenderId: string (optional, 0..128 chars; '' or auth.uid on create/change)
+//   - lastMessageAt: timestamp (required)
+//   - createdAt: timestamp (optional, immutable if present)
+//   - updatedAt: timestamp (optional)
 //
 // Subcollection: chats/{chatId}/messages/{messageId}
 // Document ID: Auto-generated message ID (sender may soft-delete for everyone or hard-delete;
@@ -160,6 +164,20 @@ rules_version = '2';
 //   - lastTotalQuestions: int (optional, 0..500)
 //   - lastPointsEarned: int (optional, 0..500)
 //   - updatedAt: timestamp (required, must equal request.time)
+//
+// Subcollection: users/{uid}/contacts/{peerUid}
+// Document ID: Peer Firebase Auth UID (private chat contacts index)
+// Read: owner or admin | Create/Update: owner or peerUid | Delete: owner only
+// Fields:
+//   - peerUid: string (required, must equal path {peerUid}, must differ from {uid})
+//   - chatId: string (required, deterministic sorted `${uidA}_${uidB}`)
+//   - displayName: string (optional, 0..120 chars)
+//   - grade: string (optional, 0..120 chars)
+//   - email: string (optional, 0..254 chars)
+//   - lastMessage: string (optional, 0..2000 chars)
+//   - lastSenderId: string (optional, 0..128 chars)
+//   - createdAt: timestamp (optional)
+//   - updatedAt: timestamp (required)
 //
 // Collection: leaderboard/{uid}
 // Document ID: Firebase Auth UID (symmetric-visibility public leaderboard entry)
@@ -540,11 +558,14 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/leaderboard/$(request.auth.uid)).data.visibilityTier;
     }
 
-    // Check if the signed-in user participates in an existing 1-to-1 chat room.
+    // Check if the signed-in user participates in an existing or atomically-created 1-to-1 chat room.
     function isChatParticipant(chatId) {
-      return isAuthenticated() &&
-             exists(/databases/$(database)/documents/chats/$(chatId)) &&
-             request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+      return isAuthenticated() && (
+        (exists(/databases/$(database)/documents/chats/$(chatId)) &&
+         request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants) ||
+        (existsAfter(/databases/$(database)/documents/chats/$(chatId)) &&
+         request.auth.uid in getAfter(/databases/$(database)/documents/chats/$(chatId)).data.participants)
+      );
     }
 
     // Validate a participant-keyed string map (e.g., participantNames, participantGrades).
@@ -672,16 +693,21 @@ service cloud.firestore {
     }
 
     function isValidDirectChat(data, chatId) {
-      let fields = [
+      let required = ['participants', 'lastMessage', 'lastMessageAt'];
+      let allowed = [
         'participants',
         'participantNames',
         'participantGrades',
+        'participantEmails',
         'lastMessage',
         'lastSenderId',
-        'lastMessageAt'
+        'lastMessageSenderId',
+        'lastMessageAt',
+        'createdAt',
+        'updatedAt'
       ];
-      return hasRequiredFields(data, fields) &&
-             hasOnlyAllowedFields(data, fields) &&
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
              data.participants is list &&
              data.participants.size() == 2 &&
              isValidStringRange(data.participants[0], 1, 128) &&
@@ -689,12 +715,48 @@ service cloud.firestore {
              data.participants[0] != data.participants[1] &&
              data.participants[0] < data.participants[1] &&
              chatId == data.participants[0] + '_' + data.participants[1] &&
-             isValidParticipantMap(data.participantNames, data.participants, 0, 120) &&
-             isValidParticipantMap(data.participantGrades, data.participants, 0, 60) &&
+             (!('participantNames' in data) ||
+              isValidParticipantMap(data.participantNames, data.participants, 0, 120)) &&
+             (!('participantGrades' in data) ||
+              isValidParticipantMap(data.participantGrades, data.participants, 0, 120)) &&
+             (!('participantEmails' in data) ||
+              isValidParticipantMap(data.participantEmails, data.participants, 0, 254)) &&
              isValidStringRange(data.lastMessage, 0, 2000) &&
-             isValidStringRange(data.lastSenderId, 0, 128) &&
+             isValidOptionalString(data, 'lastSenderId', 0, 128) &&
+             isValidOptionalString(data, 'lastMessageSenderId', 0, 128) &&
              data.lastMessageAt is timestamp &&
-             data.lastMessageAt == request.time;
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidUserContact(data, uid, peerUid) {
+      let required = ['peerUid', 'chatId', 'updatedAt'];
+      let allowed = [
+        'peerUid',
+        'chatId',
+        'displayName',
+        'grade',
+        'email',
+        'lastMessage',
+        'lastSenderId',
+        'createdAt',
+        'updatedAt'
+      ];
+      let expectedChatId = uid < peerUid ? uid + '_' + peerUid : peerUid + '_' + uid;
+      return hasRequiredFields(data, required) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             data.peerUid is string &&
+             data.peerUid == peerUid &&
+             uid != peerUid &&
+             data.chatId is string &&
+             data.chatId == expectedChatId &&
+             isValidOptionalString(data, 'displayName', 0, 120) &&
+             isValidOptionalString(data, 'grade', 0, 120) &&
+             isValidOptionalString(data, 'email', 0, 254) &&
+             isValidOptionalString(data, 'lastMessage', 0, 2000) &&
+             isValidOptionalString(data, 'lastSenderId', 0, 128) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             data.updatedAt is timestamp;
     }
 
     function isValidChatMessage(data) {
@@ -1618,6 +1680,15 @@ service cloud.firestore {
                          request.resource.data.mockTestsCompleted >= resource.data.mockTestsCompleted;
         allow delete: if false;
       }
+
+      // Per-user private chat contacts index (owner reads/deletes; either peer may upsert).
+      match /contacts/{peerUid} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow create, update: if isAuthenticated() &&
+                                 (isOwner(uid) || request.auth.uid == peerUid) &&
+                                 isValidUserContact(request.resource.data, uid, peerUid);
+        allow delete: if isOwner(uid);
+      }
     }
 
     // ===============================================================
@@ -1660,23 +1731,36 @@ service cloud.firestore {
       allow create: if isAuthenticated() &&
                        isValidDirectChat(request.resource.data, chatId) &&
                        request.auth.uid in request.resource.data.participants &&
-                       (request.resource.data.lastSenderId == '' ||
-                        request.resource.data.lastSenderId == request.auth.uid);
+                       (!('lastSenderId' in request.resource.data) ||
+                        request.resource.data.lastSenderId == '' ||
+                        request.resource.data.lastSenderId == request.auth.uid) &&
+                       (!('lastMessageSenderId' in request.resource.data) ||
+                        request.resource.data.lastMessageSenderId == '' ||
+                        request.resource.data.lastMessageSenderId == request.auth.uid);
 
       allow update: if isAuthenticated() &&
                        request.auth.uid in resource.data.participants &&
                        isValidDirectChat(request.resource.data, chatId) &&
                        request.resource.data.participants == resource.data.participants &&
                        areImmutableFieldsUnchanged(['participants']) &&
+                       (!('createdAt' in resource.data) ||
+                        !('createdAt' in request.resource.data.diff(resource.data).affectedKeys())) &&
                        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                          'participantNames',
                          'participantGrades',
+                         'participantEmails',
                          'lastMessage',
                          'lastSenderId',
-                         'lastMessageAt'
+                         'lastMessageSenderId',
+                         'lastMessageAt',
+                         'updatedAt'
                        ]) &&
-                       request.resource.data.lastSenderId == request.auth.uid &&
-                       request.resource.data.lastMessageAt == request.time;
+                       (!('lastSenderId' in request.resource.data.diff(resource.data).affectedKeys()) ||
+                        request.resource.data.lastSenderId == '' ||
+                        request.resource.data.lastSenderId == request.auth.uid) &&
+                       (!('lastMessageSenderId' in request.resource.data.diff(resource.data).affectedKeys()) ||
+                        request.resource.data.lastMessageSenderId == '' ||
+                        request.resource.data.lastMessageSenderId == request.auth.uid);
 
       allow delete: if false;
 

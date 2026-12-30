@@ -42,6 +42,7 @@ class LocalPreviewFirestoreService implements FirestoreService {
   final Map<String, int> _aiQuotaUsed = {};
   final List<DirectoryUser> _directory = [];
   final Map<String, DirectChatRoom> _directRooms = {};
+  final Map<String, UserContact> _contacts = {};
   final Map<String, List<ChatMessage>> _directMessages = {};
   final List<ChatMessage> _groupMessages = [];
   GroupChatSummary? _groupSummary;
@@ -57,6 +58,7 @@ class LocalPreviewFirestoreService implements FirestoreService {
   final _aiQuotaCtrl = StreamController<AiQuotaStatus>.broadcast();
   final _dirCtrl = StreamController<List<DirectoryUser>>.broadcast();
   final _roomsCtrl = StreamController<List<DirectChatRoom>>.broadcast();
+  final _contactsCtrl = StreamController<List<UserContact>>.broadcast();
   final _directMsgCtrl = StreamController<String>.broadcast();
   final _groupMsgCtrl = StreamController<List<ChatMessage>>.broadcast();
   final _groupSummaryCtrl = StreamController<GroupChatSummary?>.broadcast();
@@ -125,7 +127,7 @@ class LocalPreviewFirestoreService implements FirestoreService {
 
   @override
   Future<DirectoryPage> fetchUserDirectoryPage({
-    int limit = 20,
+    int limit = 25,
     Object? startAfter,
     String? excludeUid,
   }) async {
@@ -155,6 +157,36 @@ class LocalPreviewFirestoreService implements FirestoreService {
   }
 
   @override
+  Future<List<DirectoryUser>> searchUserDirectory({
+    required String query,
+    int limit = 25,
+    String? excludeUid,
+  }) async {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    return _directory
+        .where(
+          (u) =>
+              u.accountStatus == 'active' &&
+              (excludeUid == null || u.uid != excludeUid) &&
+              (u.uid.toLowerCase() == q ||
+                  u.fullName.toLowerCase().contains(q) ||
+                  u.grade.toLowerCase().contains(q) ||
+                  u.board.toLowerCase().contains(q)),
+        )
+        .take(limit.clamp(1, 50))
+        .toList();
+  }
+
+  @override
+  Stream<List<UserContact>> streamUserContacts(String uid) async* {
+    List<UserContact> list() => _contacts.values.toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    yield list();
+    yield* _contactsCtrl.stream.map((_) => list());
+  }
+
+  @override
   Stream<List<DirectChatRoom>> streamDirectChats(String uid) async* {
     List<DirectChatRoom> list() => _directRooms.values.toList()
       ..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
@@ -168,6 +200,7 @@ class LocalPreviewFirestoreService implements FirestoreService {
     required DirectoryUser peer,
   }) async {
     final chatId = FirestoreService.directChatIdFor(me.uid, peer.uid);
+    final now = DateTime.now();
     _directRooms.putIfAbsent(
       chatId,
       () => DirectChatRoom(
@@ -175,10 +208,26 @@ class LocalPreviewFirestoreService implements FirestoreService {
         participants: [me.uid, peer.uid]..sort(),
         participantNames: {me.uid: me.fullName, peer.uid: peer.fullName},
         participantGrades: {me.uid: me.grade ?? 'Student', peer.uid: peer.grade},
-        lastMessageAt: DateTime.now(),
+        participantEmails: {
+          if (me.email.trim().isNotEmpty) me.uid: me.email.trim().toLowerCase(),
+        },
+        lastMessageAt: now,
+        createdAt: now,
+      ),
+    );
+    _contacts.putIfAbsent(
+      peer.uid,
+      () => UserContact(
+        peerUid: peer.uid,
+        chatId: chatId,
+        displayName: peer.fullName,
+        grade: peer.grade,
+        updatedAt: now,
+        createdAt: now,
       ),
     );
     _roomsCtrl.add(_directRooms.values.toList());
+    _contactsCtrl.add(_contacts.values.toList());
     return chatId;
   }
 
@@ -213,12 +262,26 @@ class LocalPreviewFirestoreService implements FirestoreService {
       participants: [sender.uid, peerUid]..sort(),
       participantNames: {sender.uid: sender.fullName, peerUid: peerName},
       participantGrades: {sender.uid: sender.grade ?? 'Student', peerUid: peerGrade},
+      participantEmails: {
+        if (sender.email.trim().isNotEmpty)
+          sender.uid: sender.email.trim().toLowerCase(),
+      },
       lastMessage: msg.text,
       lastSenderId: sender.uid,
       lastMessageAt: msg.createdAt,
     );
+    _contacts[peerUid] = UserContact(
+      peerUid: peerUid,
+      chatId: chatId,
+      displayName: peerName,
+      grade: peerGrade,
+      lastMessage: msg.text,
+      lastSenderId: sender.uid,
+      updatedAt: msg.createdAt,
+    );
     _directMsgCtrl.add(chatId);
     _roomsCtrl.add(_directRooms.values.toList());
+    _contactsCtrl.add(_contacts.values.toList());
   }
 
   @override

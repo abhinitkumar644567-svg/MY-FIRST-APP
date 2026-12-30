@@ -9,6 +9,7 @@ abstract final class AppConstants {
   static const String usersCollection = 'users';
   static const String userDirectoryCollection = 'userDirectory';
   static const String chatsCollection = 'chats';
+  static const String contactsSubcollection = 'contacts';
   static const String groupChatsCollection = 'groupChats';
   static const String messagesSubcollection = 'messages';
   static const String globalGroupRoomId = 'main';
