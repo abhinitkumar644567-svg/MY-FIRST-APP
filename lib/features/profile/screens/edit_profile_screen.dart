@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/auth_text_field.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/primary_button.dart';
+import '../../../models/study_track.dart';
 import '../../../models/user_profile.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/firestore_service.dart';
@@ -28,7 +29,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _schoolController;
   late final TextEditingController _cityController;
   late final TextEditingController _goalController;
-  late String _grade;
+  late StudyTrack _selectedTrack;
   late String _board;
   late String _section;
   bool _saving = false;
@@ -42,9 +43,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         TextEditingController(text: widget.profile.school ?? '');
     _cityController = TextEditingController(text: widget.profile.city ?? '');
     _goalController = TextEditingController(text: widget.profile.goal ?? '');
-    _grade = AppConstants.gradeOptions.contains(widget.profile.grade)
-        ? widget.profile.grade!
-        : AppConstants.gradeOptions[3];
+    _selectedTrack = widget.profile.studyTrack;
     _board = AppConstants.boardOptions.contains(widget.profile.board)
         ? widget.profile.board!
         : AppConstants.boardOptions[0];
@@ -80,7 +79,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         uid: widget.profile.uid,
         fullName: _nameController.text,
         phone: _normalizePhone(_phoneController.text),
-        grade: _grade,
+        grade: _selectedTrack.selectedClassValue,
+        track: _selectedTrack.key,
+        selectedClass: _selectedTrack.selectedClassValue,
+        trackKey: _selectedTrack.key,
         board: _board,
         section: _section,
         school: _schoolController.text,
@@ -116,6 +118,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final isHindi = l10n.isHindi;
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: AmbientBackdrop(
@@ -178,56 +181,57 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         },
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _grade,
-                              isExpanded: true,
-                              decoration: InputDecoration(
-                                labelText: l10n.t('edit.class', 'Class *'),
-                              ),
-                              items: AppConstants.gradeOptions
-                                  .map(
-                                    (g) => DropdownMenuItem(
-                                      value: g,
-                                      child: Text(
-                                        g,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (val) {
-                                if (val != null) setState(() => _grade = val);
-                              },
-                            ),
+                      DropdownButtonFormField<StudyTrack>(
+                        key: const ValueKey('edit_track_dropdown'),
+                        initialValue: _selectedTrack,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: l10n.t(
+                            'edit.trackLabel',
+                            'Class / Exam Track *',
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _board,
-                              isExpanded: true,
-                              decoration: InputDecoration(
-                                labelText: l10n.t('edit.board', 'Board *'),
-                              ),
-                              items: AppConstants.boardOptions
-                                  .map(
-                                    (b) => DropdownMenuItem(
-                                      value: b,
-                                      child: Text(
-                                        b,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (val) {
-                                if (val != null) setState(() => _board = val);
-                              },
-                            ),
+                          prefixIcon: Icon(
+                            _selectedTrack.icon,
+                            size: 17,
+                            color: _selectedTrack.accentColor,
                           ),
-                        ],
+                        ),
+                        items: StudyTrack.values
+                            .map(
+                              (t) => DropdownMenuItem<StudyTrack>(
+                                value: t,
+                                child: Text(
+                                  t.label(isHindi: isHindi),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          if (val != null) setState(() => _selectedTrack = val);
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: _board,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: l10n.t('edit.board', 'Board *'),
+                        ),
+                        items: AppConstants.boardOptions
+                            .map(
+                              (b) => DropdownMenuItem(
+                                value: b,
+                                child: Text(
+                                  b,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          if (val != null) setState(() => _board = val);
+                        },
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(

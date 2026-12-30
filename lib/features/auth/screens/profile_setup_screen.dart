@@ -3,15 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/l10n/locale_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/auth_text_field.dart';
 import '../../../core/widgets/primary_button.dart';
+import '../../../models/study_track.dart';
 import '../../../models/user_profile.dart';
 import '../services/auth_controller.dart';
 import '../widgets/auth_widgets.dart';
 
 /// Mandatory onboarding screen displayed by AuthGate when an authenticated
-/// student (e.g., Google Sign-In) is missing name, phone number, or class.
+/// student (e.g., Google Sign-In) is missing name, phone number, or class/track.
 class ProfileSetupScreen extends StatefulWidget {
   const ProfileSetupScreen({
     super.key,
@@ -38,7 +40,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   late final TextEditingController _cityController;
   late final TextEditingController _goalController;
 
-  late String _selectedGrade;
+  late StudyTrack _selectedTrack;
   late String _selectedBoard;
   late String _selectedSection;
 
@@ -61,11 +63,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     _goalController = TextEditingController(
       text: widget.initialProfile?.goal ?? '',
     );
-    _selectedGrade = AppConstants.gradeOptions.contains(
-      widget.initialProfile?.grade,
-    )
-        ? widget.initialProfile!.grade!
-        : AppConstants.gradeOptions[3];
+    _selectedTrack = widget.initialProfile?.studyTrack ?? StudyTrack.class12;
     _selectedBoard = AppConstants.boardOptions.contains(
       widget.initialProfile?.board,
     )
@@ -99,7 +97,10 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       uid: widget.uid,
       fullName: _nameController.text,
       phone: _normalizePhone(_phoneController.text),
-      grade: _selectedGrade,
+      grade: _selectedTrack.selectedClassValue,
+      track: _selectedTrack.key,
+      selectedClass: _selectedTrack.selectedClassValue,
+      trackKey: _selectedTrack.key,
       board: _selectedBoard,
       section: _selectedSection,
       school: _schoolController.text,
@@ -111,6 +112,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
+    final l10n = context.l10n;
+    final isHindi = l10n.isHindi;
 
     return AuthScaffold(
       child: Form(
@@ -118,10 +121,12 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const AuthHeader(
-              title: 'Complete your profile',
-              subtitle:
-                  'Add your name, private phone number, and class to unlock AARTAV chats and study tracking.',
+            AuthHeader(
+              title: l10n.t('profile.completeAction', 'Complete your profile'),
+              subtitle: l10n.t(
+                'track.setupSubtitle',
+                'Select your class or exam track to personalize your Study hub.',
+              ),
             ),
             const SizedBox(height: 18),
             if (auth.errorMessage != null)
@@ -131,13 +136,16 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
               ),
             AuthTextField(
               controller: _nameController,
-              label: 'Student name *',
-              hint: 'Enter your full name',
+              label: l10n.t('edit.fullName', 'Student name *'),
+              hint: l10n.t('edit.fullNameHint', 'Enter your full name'),
               prefixIcon: CupertinoIcons.person,
               textCapitalization: TextCapitalization.words,
               validator: (v) {
                 if ((v?.trim().length ?? 0) < 2) {
-                  return 'Please enter your full name.';
+                  return l10n.t(
+                    'edit.fullNameError',
+                    'Please enter your full name.',
+                  );
                 }
                 return null;
               },
@@ -145,15 +153,23 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             const SizedBox(height: 12),
             AuthTextField(
               controller: _phoneController,
-              label: 'Phone number * (kept private)',
+              label: l10n.t('edit.phone', 'Phone number * (kept private)'),
               hint: '+91 98765 43210',
               prefixIcon: CupertinoIcons.phone,
               keyboardType: TextInputType.phone,
               validator: (value) {
                 final clean = _normalizePhone(value ?? '');
-                if (clean.isEmpty) return 'Enter your phone number.';
+                if (clean.isEmpty) {
+                  return l10n.t(
+                    'edit.phoneError',
+                    'Enter your phone number.',
+                  );
+                }
                 if (!AppConstants.phoneDigitsRegex.hasMatch(clean)) {
-                  return 'Enter a valid 10–15 digit phone number.';
+                  return l10n.t(
+                    'edit.phoneError',
+                    'Enter a valid 10–15 digit phone number.',
+                  );
                 }
                 return null;
               },
@@ -162,7 +178,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             Padding(
               padding: const EdgeInsets.only(left: 4, bottom: 7),
               child: Text(
-                'Current class / track *',
+                l10n.t('edit.trackLabel', 'Class / Exam Track *'),
                 style: context.textStyles.labelMedium?.copyWith(
                   color: context.glass.textSecondary,
                 ),
@@ -171,13 +187,14 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: AppConstants.gradeOptions.map((grade) {
-                final selected = grade == _selectedGrade;
+              children: StudyTrack.values.map((track) {
+                final selected = track == _selectedTrack;
                 return ChoiceChip(
-                  label: Text(grade),
+                  key: ValueKey('setup_track_${track.key}'),
+                  label: Text(track.label(isHindi: isHindi)),
                   selected: selected,
                   showCheckmark: false,
-                  onSelected: (_) => setState(() => _selectedGrade = grade),
+                  onSelected: (_) => setState(() => _selectedTrack = track),
                   selectedColor: context.colors.primary,
                   backgroundColor: context.glass.cardMuted,
                   labelStyle: TextStyle(

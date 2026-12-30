@@ -95,6 +95,9 @@ class LocalPreviewFirestoreService implements FirestoreService {
     required String fullName,
     String? phone,
     String? grade,
+    String? track,
+    String? selectedClass,
+    String? trackKey,
     String? board,
     String? section,
     String? school,
@@ -107,6 +110,9 @@ class LocalPreviewFirestoreService implements FirestoreService {
       fullName: fullName.trim(),
       phone: phone?.trim(),
       grade: grade?.trim(),
+      track: track?.trim(),
+      selectedClass: selectedClass?.trim(),
+      trackKey: trackKey?.trim().toUpperCase(),
       board: board?.trim(),
       section: section?.trim(),
       school: school?.trim(),
@@ -114,6 +120,23 @@ class LocalPreviewFirestoreService implements FirestoreService {
       goal: goal?.trim(),
       profileImage: profileImage?.trim(),
       profileCompleted: profileCompleted,
+      lastLogin: DateTime.now(),
+    );
+    _profileCtrl.add(_profile);
+  }
+
+  @override
+  Future<void> updateUserTrack({
+    required String uid,
+    required String trackKey,
+    required String selectedClass,
+  }) async {
+    final normalized = trackKey.trim().toUpperCase();
+    _profile = _profile.copyWith(
+      track: normalized,
+      trackKey: normalized,
+      selectedClass: selectedClass.trim(),
+      grade: selectedClass.trim(),
       lastLogin: DateTime.now(),
     );
     _profileCtrl.add(_profile);
@@ -545,8 +568,27 @@ class LocalPreviewFirestoreService implements FirestoreService {
   }
 
   @override
-  Stream<List<OnlineTest>> streamTests({bool includeDrafts = false}) =>
+  Stream<List<OnlineTest>> streamTests({
+    bool includeDrafts = false,
+    String? track,
+  }) =>
       Stream.value(const <OnlineTest>[]);
+
+  @override
+  Future<String> createManualTest({
+    required String uid,
+    required String creatorEmail,
+    required String title,
+    required String subjectId,
+    required String trackKey,
+    required String examValue,
+    required String legacyExamType,
+    String description = '',
+    int durationMinutes = 60,
+    int totalMarks = 100,
+    String category = 'mock_test',
+  }) async =>
+      _nextId('manual_test');
 
   @override
   Stream<List<TestAttempt>> streamTestAttempts(String uid) async* {
@@ -614,7 +656,10 @@ class LocalPreviewFirestoreService implements FirestoreService {
       Stream.value(const <AnnouncementItem>[]);
 
   @override
-  Stream<List<StudyResource>> streamResources({String? subjectId}) =>
+  Stream<List<StudyResource>> streamResources({
+    String? subjectId,
+    String? track,
+  }) =>
       Stream.value(const <StudyResource>[]);
 
   @override

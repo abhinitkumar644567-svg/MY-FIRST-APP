@@ -1037,6 +1037,7 @@ class CuetMockTestRepository {
         'description': parsed.description,
         'exam': resolvedExamValue,
         'examType': resolvedLegacyExamType,
+        'track': examType.trackKey,
         'durationMinutes': MockTestDefinition.fixedDurationMinutes,
         'durationSeconds': MockTestDefinition.fixedDurationSeconds,
         'totalQuestions': totalQuestionsInTest,
@@ -1122,6 +1123,7 @@ class CuetMockTestRepository {
           'description': parsed.description,
           'exam': resolvedExamValue,
           'examType': resolvedLegacyExamType,
+          'track': examType.trackKey,
           'sourceCollection': cuetTestsCollection,
           'durationMinutes': MockTestDefinition.fixedDurationMinutes,
           'durationSeconds': MockTestDefinition.fixedDurationSeconds,
@@ -1132,7 +1134,7 @@ class CuetMockTestRepository {
           'isPublished': true,
           'isActive': true,
           'visibility': 'public',
-          'difficulty': examType == TestExamType.class12 ? 'Class 12' : 'CUET',
+          'difficulty': examType.label,
           'createdByUid': uid,
           'createdByEmail': normalizedEmail,
           if (mode == CuetImportMode.newTest || !existingMeta.containsKey('createdAt'))
@@ -1321,12 +1323,12 @@ class CuetMockTestRepository {
     final db = _firestore;
     if (db == null) return;
 
-    final baseQuery = db
+    Query<Map<String, dynamic>> query = db
         .collection(cuetTestsCollection)
         .where('subjectId', isEqualTo: subjectId);
-    final query = includeDrafts
-        ? baseQuery
-        : baseQuery.where('isPublished', isEqualTo: true);
+    if (!includeDrafts) {
+      query = query.where('isPublished', isEqualTo: true);
+    }
 
     yield* query.snapshots(includeMetadataChanges: true).asyncMap((snap) async {
       final results = await loadResults(uid);

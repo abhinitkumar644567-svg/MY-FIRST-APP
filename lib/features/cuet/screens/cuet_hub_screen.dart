@@ -14,6 +14,7 @@ import '../../../models/mock_test_models.dart';
 import '../../../services/admin_access_service.dart';
 import '../../../services/cuet_json_file_helper.dart';
 import '../../../services/cuet_mock_test_repository.dart';
+import '../../../services/firestore_service.dart';
 import '../../../services/points_queue_service.dart';
 import '../widgets/folder_batch_upload_sheet.dart';
 import '../widgets/json_upload_drop_zone.dart';
@@ -77,7 +78,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
   bool _loading = true;
   bool _canUploadTests = false;
 
-  bool get _isClass12 => widget.examType == TestExamType.class12;
+  bool get _isClass12 => widget.examType != TestExamType.cuetUg;
 
   @override
   void initState() {
@@ -85,7 +86,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
     _repo = widget.repository ?? CuetMockTestRepository();
     _adminAccess = widget.adminAccessService ?? AdminAccessService.instance;
     _subjects = _isClass12
-        ? CuetSubjectConfig.class12Defaults
+        ? CuetSubjectConfig.defaultsForExam(widget.examType)
         : CuetSubjectConfig.defaults;
     if (widget.adminAccessService == null) {
       try {
@@ -113,7 +114,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
   void _subscribeSubjects() {
     _subjectsSub?.cancel();
     if (_isClass12) {
-      _subjects = CuetSubjectConfig.class12Defaults;
+      _subjects = CuetSubjectConfig.defaultsForExam(widget.examType);
       _loading = false;
       _resubscribeSlotCounts(_subjects);
       return;
@@ -215,7 +216,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
       }
     }
     final subjects = _isClass12
-        ? CuetSubjectConfig.class12Defaults
+        ? CuetSubjectConfig.defaultsForExam(widget.examType)
         : await _repo.loadSubjects(widget.uid);
     final counts = <String, int>{};
     await Future.wait(
@@ -361,18 +362,268 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
     );
   }
 
+  Future<void> _openManualTestSheet() async {
+    if (!_canUploadTests) return;
+    final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    final durationCtrl = TextEditingController(text: '60');
+    var selectedExam = widget.examType;
+    var selectedSubject = _subjects.first.id;
+    var selectedCategory = 'mock_test';
+    var saving = false;
+    String? errorText;
+
+    final firestore = context.read<FirestoreService>();
+    final messenger = ScaffoldMessenger.of(context);
+    final isHindi = context.readL10n.isHindi;
+    final email = _adminProvider?.normalizedEmail ?? '';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          final trackSubjects = selectedExam == TestExamType.cuetUg
+              ? CuetSubjectConfig.defaults
+              : CuetSubjectConfig.defaultsForExam(selectedExam);
+          if (!trackSubjects.any((s) => s.id == selectedSubject)) {
+            selectedSubject = trackSubjects.first.id;
+          }
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              14,
+              20,
+              MediaQuery.viewInsetsOf(sheetCtx).bottom + 24,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    isHindi ? 'नया टेस्ट बनाएँ' : 'Create Manual Test',
+                    style: sheetCtx.textStyles.headlineMedium,
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<TestExamType>(
+                    initialValue: selectedExam,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: isHindi ? 'कक्षा / ट्रैक' : 'Class / Track',
+                    ),
+                    items: TestExamType.values
+                        .map(
+                          (e) => DropdownMenuItem(
+                            value: e,
+                            child: Text(e.localizedLabel(isHindi: isHindi)),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: saving
+                        ? null
+                        : (v) {
+                            if (v != null) {
+                              setSheetState(() => selectedExam = v);
+                            }
+                          },
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: selectedSubject,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: isHindi ? 'विषय' : 'Subject',
+                          ),
+                          items: trackSubjects
+                              .map(
+                                (s) => DropdownMenuItem(
+                                  value: s.id,
+                                  child: Text(
+                                    s.displayName(isHindi: isHindi),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: saving
+                              ? null
+                              : (v) {
+                                  if (v != null) {
+                                    setSheetState(() => selectedSubject = v);
+                                  }
+                                },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: selectedCategory,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: isHindi ? 'प्रकार' : 'Category',
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'mock_test',
+                              child: Text('Mock Test'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'pyq',
+                              child: Text('PYQ'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'practice',
+                              child: Text('Practice'),
+                            ),
+                          ],
+                          onChanged: saving
+                              ? null
+                              : (v) {
+                                  if (v != null) {
+                                    setSheetState(() => selectedCategory = v);
+                                  }
+                                },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: titleCtrl,
+                    enabled: !saving,
+                    decoration: InputDecoration(
+                      labelText: isHindi ? 'टेस्ट शीर्षक *' : 'Test Title *',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: descCtrl,
+                    enabled: !saving,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: isHindi ? 'विवरण (वैकल्पिक)' : 'Description (optional)',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: durationCtrl,
+                    enabled: !saving,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: isHindi ? 'अवधि (मिनट)' : 'Duration (minutes)',
+                    ),
+                  ),
+                  if (errorText != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      errorText!,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: sheetCtx.colors.error,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  PrimaryButton(
+                    label: isHindi ? 'प्रकाशित करें' : 'Publish Test',
+                    isLoading: saving,
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            final title = titleCtrl.text.trim();
+                            if (title.isEmpty) {
+                              setSheetState(() => errorText = isHindi
+                                  ? 'टेस्ट शीर्षक आवश्यक है।'
+                                  : 'Test title is required.');
+                              return;
+                            }
+                            final mins = int.tryParse(durationCtrl.text.trim()) ?? 60;
+                            setSheetState(() {
+                              saving = true;
+                              errorText = null;
+                            });
+                            try {
+                              await firestore.createManualTest(
+                                uid: widget.uid,
+                                creatorEmail: email,
+                                title: title,
+                                subjectId: selectedSubject,
+                                trackKey: selectedExam.trackKey,
+                                examValue: selectedExam.firestoreValue,
+                                legacyExamType: selectedExam.legacyExamType,
+                                description: descCtrl.text.trim(),
+                                durationMinutes: mins,
+                                category: selectedCategory,
+                              );
+                              if (sheetCtx.mounted) {
+                                Navigator.of(sheetCtx).pop();
+                              }
+                              if (mounted) {
+                                AppNotifier.showMessengerOnce(
+                                  messenger,
+                                  key: 'manual_test_created_$title',
+                                  message: isHindi
+                                      ? '$title (${selectedExam.localizedLabel(isHindi: true)}) प्रकाशित हुआ।'
+                                      : '$title published under ${selectedExam.label}.',
+                                );
+                                unawaited(_loadData());
+                              }
+                            } catch (e) {
+                              if (sheetCtx.mounted) {
+                                setSheetState(() {
+                                  saving = false;
+                                  errorText = AppNotifier.sanitizeErrorMessage(
+                                    e,
+                                    fallback: 'Could not create test right now.',
+                                  );
+                                });
+                              }
+                            }
+                          },
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    ).whenComplete(() {
+      titleCtrl.dispose();
+      descCtrl.dispose();
+      durationCtrl.dispose();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final today = _todayLog;
     final showToday = today != null &&
         (today.mockTestsCompleted > 0 || today.timeSpentSeconds > 0);
-    final hubTitle = _isClass12
-        ? l10n.t('study.class12Tests', 'Class 12th Tests')
-        : 'CUET टेस्ट';
-    final hubSubtitle = _isClass12
-        ? l10n.t('study.class12TestsSub', '6 subjects · 60-min mock tests')
-        : l10n.t('study.cuetTestsSub', '7 subjects incl. GAT · 60-min mock tests');
+    final hubTitle = switch (widget.examType) {
+      TestExamType.class12 =>
+        l10n.t('study.class12Tests', 'Class 12th Tests'),
+      TestExamType.cuetUg => 'CUET टेस्ट',
+      _ => widget.examType.localizedLabel(isHindi: l10n.isHindi),
+    };
+    final hubSubtitle = switch (widget.examType) {
+      TestExamType.class12 =>
+        l10n.t('study.class12TestsSub', '6 subjects · 60-min mock tests'),
+      TestExamType.cuetUg => l10n.t(
+          'study.cuetTestsSub',
+          '7 subjects incl. GAT · 60-min mock tests',
+        ),
+      TestExamType.competitive => l10n.isHindi
+          ? 'JEE / NEET / सामान्य तैयारी · 6 विषय · मॉक टेस्ट और PYQs'
+          : 'JEE / NEET / General Prep · 6 subjects · Mock tests & PYQs',
+      _ => l10n.isHindi
+          ? '${_subjects.length} विषय · 60 मिनट के मॉक टेस्ट'
+          : '${_subjects.length} subjects · 60-min mock tests',
+    };
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -405,7 +656,14 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
                         ],
                       ),
                     ),
-                    if (_canUploadTests)
+                    if (_canUploadTests) ...[
+                      IconButton(
+                        tooltip: l10n.isHindi
+                            ? 'नया टेस्ट बनाएँ'
+                            : 'Create Manual Test',
+                        onPressed: _openManualTestSheet,
+                        icon: const Icon(CupertinoIcons.add_circled),
+                      ),
                       IconButton(
                         tooltip: l10n.t(
                           'cuet.uploadFolder',
@@ -434,6 +692,7 @@ class _CuetHubScreenState extends State<CuetHubScreen> {
                         },
                         icon: const Icon(CupertinoIcons.folder_badge_plus),
                       ),
+                    ],
                     IconButton(
                       tooltip: 'Refresh',
                       onPressed: () => _loadData(forceRefresh: true),
@@ -669,7 +928,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
   bool _loading = true;
   late bool _canUploadTests;
 
-  bool get _isClass12 => widget.examType == TestExamType.class12;
+  bool get _isClass12 => widget.examType != TestExamType.cuetUg;
 
   @override
   void initState() {
@@ -806,6 +1065,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
         (existingSets.isNotEmpty ? existingSets.first.id : null);
     var duplicateStrategy = CuetDuplicateStrategy.skip;
     var inputSource = 'file'; // 'file' | 'paste' | 'url'
+    var selectedExam = widget.examType;
 
     final defaultTitle = slot != null
         ? (slot.mockTest?.title ?? '${widget.subject.name} ${slot.label}')
@@ -1206,6 +1466,31 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                       labelText: 'Chapter / Topic (optional)',
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<TestExamType>(
+                    initialValue: selectedExam,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: l10n.isHindi
+                          ? 'कक्षा / ट्रैक (Target Track)'
+                          : 'Target Class / Track',
+                    ),
+                    items: TestExamType.values
+                        .map(
+                          (e) => DropdownMenuItem<TestExamType>(
+                            value: e,
+                            child: Text(e.localizedLabel(isHindi: l10n.isHindi)),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: busy
+                        ? null
+                        : (v) {
+                            if (v != null) {
+                              setSheetState(() => selectedExam = v);
+                            }
+                          },
+                  ),
                   if (showDupStrategy) ...[
                     const SizedBox(height: 10),
                     Row(
@@ -1359,7 +1644,7 @@ class _CuetSubjectSlotsScreenState extends State<CuetSubjectSlotsScreen> {
                                 targetTestId: selectedTargetId,
                                 duplicateStrategy: duplicateStrategy,
                                 chapter: chapterCtrl.text.trim(),
-                                examType: widget.examType,
+                                examType: selectedExam,
                                 order: slot?.slotNumber,
                                 onProgress: (p) {
                                   if (sheetCtx.mounted) {

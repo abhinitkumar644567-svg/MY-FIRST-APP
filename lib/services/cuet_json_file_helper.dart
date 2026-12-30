@@ -80,7 +80,12 @@ abstract final class CuetJsonFileHelper {
       try {
         final decoded = jsonDecode(rawJson);
         if (decoded is Map) {
-          jsonExam = (decoded['exam'] ?? decoded['examType'])?.toString().trim();
+          jsonExam = (decoded['track'] ??
+                  decoded['trackKey'] ??
+                  decoded['exam'] ??
+                  decoded['examType'])
+              ?.toString()
+              .trim();
           jsonSubject =
               (decoded['subject'] ?? decoded['subjectId'])?.toString().trim();
           jsonFolder =
@@ -95,12 +100,34 @@ abstract final class CuetJsonFileHelper {
     TestExamType exam = fallbackExam;
     if (jsonExam != null && jsonExam.isNotEmpty) {
       exam = TestExamType.normalize(jsonExam);
+    } else if (combined.contains('class9') ||
+        combined.contains('class_9') ||
+        combined.contains('class 9') ||
+        combined.contains('9th')) {
+      exam = TestExamType.class9;
+    } else if (combined.contains('class10') ||
+        combined.contains('class_10') ||
+        combined.contains('class 10') ||
+        combined.contains('10th')) {
+      exam = TestExamType.class10;
+    } else if (combined.contains('class11') ||
+        combined.contains('class_11') ||
+        combined.contains('class 11') ||
+        combined.contains('11th')) {
+      exam = TestExamType.class11;
     } else if (combined.contains('class12') ||
         combined.contains('class_12') ||
         combined.contains('class 12') ||
         combined.contains('12th') ||
         combined.contains('board')) {
       exam = TestExamType.class12;
+    } else if (combined.contains('compet') ||
+        combined.contains('jee') ||
+        combined.contains('neet') ||
+        combined.contains('pyq') ||
+        combined.contains('ssc') ||
+        combined.contains('nda')) {
+      exam = TestExamType.competitive;
     } else if (combined.contains('cuet')) {
       exam = TestExamType.cuetUg;
     }
@@ -120,6 +147,12 @@ abstract final class CuetJsonFileHelper {
   }
 
   static String? _matchSubjectId(String text) {
+    if (text.contains('social_science') ||
+        text.contains('social science') ||
+        RegExp(r'(^|[^a-z])sst([^a-z]|$)').hasMatch(text) ||
+        text.contains('सामाजिक')) {
+      return 'social_science';
+    }
     if (text.contains('physics') ||
         RegExp(r'(^|[^a-z])phy([^a-z]|$)').hasMatch(text) ||
         text.contains('भौतिक')) {
@@ -141,6 +174,11 @@ abstract final class CuetJsonFileHelper {
         text.contains('जीव')) {
       return 'biology';
     }
+    if (text.contains('science') ||
+        RegExp(r'(^|[^a-z])sci([^a-z]|$)').hasMatch(text) ||
+        text.contains('विज्ञान')) {
+      return 'science';
+    }
     if (text.contains('hindi') ||
         RegExp(r'(^|[^a-z])hin([^a-z]|$)').hasMatch(text) ||
         text.contains('हिन्द') ||
@@ -155,6 +193,12 @@ abstract final class CuetJsonFileHelper {
     if (RegExp(r'(^|[^a-z])gat([^a-z]|$)').hasMatch(text) ||
         text.contains('aptitude')) {
       return 'gat';
+    }
+    if (text.contains('general_awareness') ||
+        text.contains('general awareness') ||
+        text.contains('current affairs') ||
+        RegExp(r'(^|[^a-z])gk([^a-z]|$)').hasMatch(text)) {
+      return 'general_awareness';
     }
     if (text.contains('general_test') || text.contains('general test')) {
       return 'general_test';

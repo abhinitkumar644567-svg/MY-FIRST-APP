@@ -104,6 +104,9 @@ class FirestoreService {
     required String fullName,
     String? phone,
     String? grade,
+    String? track,
+    String? selectedClass,
+    String? trackKey,
     String? board,
     String? section,
     String? school,
@@ -113,10 +116,18 @@ class FirestoreService {
     bool? profileCompleted,
   }) async {
     final cleanName = fullName.trim();
+    final resolvedTrackKey = (trackKey?.trim().isNotEmpty ?? false)
+        ? trackKey!.trim().toUpperCase()
+        : (track?.trim().isNotEmpty ?? false)
+            ? track!.trim().toUpperCase()
+            : null;
     final updates = <String, dynamic>{
       'fullName': cleanName,
       if (phone != null) 'phone': phone.trim(),
       if (grade != null) 'grade': grade.trim(),
+      if (track != null) 'track': track.trim(),
+      if (selectedClass != null) 'selectedClass': selectedClass.trim(),
+      if (resolvedTrackKey != null) 'trackKey': resolvedTrackKey,
       if (board != null) 'board': board.trim(),
       if (section != null) 'section': section.trim(),
       if (school != null) 'school': school.trim(),
@@ -133,7 +144,11 @@ class FirestoreService {
       'profileImage': profileImage?.trim().isNotEmpty == true
           ? profileImage!.trim()
           : null,
-      'grade': (grade?.trim().isNotEmpty ?? false) ? grade!.trim() : 'Student',
+      'grade': (grade?.trim().isNotEmpty ?? false)
+          ? grade!.trim()
+          : (selectedClass?.trim().isNotEmpty ?? false)
+              ? selectedClass!.trim()
+              : 'Student',
       'board': (board?.trim().isNotEmpty ?? false) ? board!.trim() : '',
       'section': (section?.trim().isNotEmpty ?? false) ? section!.trim() : '',
       'accountStatus': AppConstants.defaultAccountStatus,
@@ -143,6 +158,37 @@ class FirestoreService {
     final batch = _db.batch();
     batch.update(_userDoc(uid), updates);
     batch.set(_dirDoc(uid), dirData);
+    await batch.commit();
+  }
+
+  /// Quickly updates the user's active Class / Exam Track in Firestore so
+  /// Profile and Study react immediately without app restart.
+  Future<void> updateUserTrack({
+    required String uid,
+    required String trackKey,
+    required String selectedClass,
+  }) async {
+    final normalized = trackKey.trim().toUpperCase();
+    final batch = _db.batch();
+    batch.set(
+      _userDoc(uid),
+      {
+        'track': normalized,
+        'trackKey': normalized,
+        'selectedClass': selectedClass.trim(),
+        'grade': selectedClass.trim(),
+        'lastLogin': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+    batch.set(
+      _dirDoc(uid),
+      {
+        'grade': selectedClass.trim(),
+        'lastSeen': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
     await batch.commit();
   }
 
@@ -814,9 +860,37 @@ class FirestoreService {
   // Online Tests & Student Attempts
   // ---------------------------------------------------------------------------
 
-  Stream<List<OnlineTest>> streamTests({bool includeDrafts = false}) async* {
+  Stream<List<OnlineTest>> streamTests({
+    bool includeDrafts = false,
+    String? track,
+  }) async* {
     // Combine sanitized metadata from subjects/{subjectId}/tests and global tests/.
     final merged = <String, OnlineTest>{};
+    final normalizedTrack = track?.trim().toUpperCase();
+
+    bool matchesTrackData(Map<String, dynamic> data) {
+      if (normalizedTrack == null || normalizedTrack.isEmpty) return true;
+      final explicit =
+          (data['track'] ?? data['trackKey'])?.toString().trim().toUpperCase();
+      if (explicit != null && explicit.isNotEmpty) {
+        return explicit == normalizedTrack;
+      }
+      final legacyExam =
+          (data['exam'] ?? data['examType'])?.toString().trim().toUpperCase();
+      if (legacyExam != null && legacyExam.isNotEmpty) {
+        if (normalizedTrack == 'CLASS_12') {
+          return legacyExam == 'CLASS_12' ||
+              legacyExam == 'CLASS12' ||
+              legacyExam.contains('12TH');
+        }
+        if (normalizedTrack == 'CUET') {
+          return legacyExam.contains('CUET');
+        }
+        return legacyExam == normalizedTrack;
+      }
+      // Legacy tests without explicit track/exam belong to Class 12th by default.
+      return normalizedTrack == 'CLASS_12';
+    }
 
     Future<void> refreshFromSubjects() async {
       final futures = AppSubjects.all.map((subject) async {
@@ -826,12 +900,14 @@ class FirestoreService {
               .doc(subject.id)
               .collection(AppConstants.testsCollection)
               .get();
-          return snap.docs.map(
-            (doc) => OnlineTest.fromFirestore(
-              doc,
-              fallbackSubjectId: subject.id,
-            ),
-          );
+          return snap.docs
+              .where((doc) => matchesTrackData(doc.data()))
+              .map(
+                (doc) => OnlineTest.fromFirestore(
+                  doc,
+                  fallbackSubjectId: subject.id,
+                ),
+              );
         } catch (_) {
           return const <OnlineTest>[];
         }
@@ -848,11 +924,39 @@ class FirestoreService {
       }
     }
 
-    await refreshFromSubjects();
-    final baseQuery = _db.collection(AppConstants.testsCollection);
-    final query = includeDrafts
-        ? baseQuery
-        : baseQuery.where('isPublished', isEqualTo: true);
+    Future<void> refreshLegacyClass12IfNeeded() async {
+      if (normalizedTrack != 'CLASS_12') return;
+      try {
+        Query<Map<String, dynamic>> legacyQ = _db
+            .collection(AppConstants.testsCollection)
+            .where('exam', isEqualTo: 'CLASS_12');
+        if (!includeDrafts) {
+          legacyQ = legacyQ.where('isPublished', isEqualTo: true);
+        }
+        final legacySnap = await legacyQ.get();
+        for (final doc in legacySnap.docs) {
+          final test = OnlineTest.fromFirestore(doc);
+          if (test.isActive && (includeDrafts || test.isPublished)) {
+            merged['${test.subjectId}/${test.id}'] = test;
+          }
+        }
+      } catch (_) {}
+    }
+
+    await Future.wait([
+      refreshFromSubjects(),
+      refreshLegacyClass12IfNeeded(),
+    ]);
+
+    Query<Map<String, dynamic>> query =
+        _db.collection(AppConstants.testsCollection);
+    if (normalizedTrack != null && normalizedTrack.isNotEmpty) {
+      query = query.where('track', isEqualTo: normalizedTrack);
+    }
+    if (!includeDrafts) {
+      query = query.where('isPublished', isEqualTo: true);
+    }
+
     yield* query.snapshots(includeMetadataChanges: true).map((snap) {
       final combined = Map<String, OnlineTest>.from(merged);
       for (final doc in snap.docs) {
@@ -869,12 +973,68 @@ class FirestoreService {
         });
       if (kDebugMode) {
         debugPrint(
-          '[TESTS_SYNC] activeTests=${items.length} '
+          '[TESTS_SYNC] track=${normalizedTrack ?? "ALL"} activeTests=${items.length} '
           'fromCache=${snap.metadata.isFromCache} includeDrafts=$includeDrafts',
         );
       }
       return items;
     });
+  }
+
+  /// Creates a manual published test document scoped to [trackKey] without
+  /// overwriting any existing test sets.
+  Future<String> createManualTest({
+    required String uid,
+    required String creatorEmail,
+    required String title,
+    required String subjectId,
+    required String trackKey,
+    required String examValue,
+    required String legacyExamType,
+    String description = '',
+    int durationMinutes = 60,
+    int totalMarks = 100,
+    String category = 'mock_test',
+  }) async {
+    final normalizedTrack = trackKey.trim().toUpperCase();
+    final docRef = _db.collection('cuetTests').doc();
+    final globalRef =
+        _db.collection(AppConstants.testsCollection).doc(docRef.id);
+    final payload = <String, dynamic>{
+      'id': docRef.id,
+      'title': title.trim(),
+      'subject': subjectId.trim(),
+      'subjectId': subjectId.trim(),
+      'description': description.trim(),
+      'track': normalizedTrack,
+      'exam': examValue.trim(),
+      'examType': legacyExamType.trim(),
+      'durationMinutes': durationMinutes.clamp(5, 360),
+      'durationSeconds': durationMinutes.clamp(5, 360) * 60,
+      'totalMarks': totalMarks.clamp(1, 50000),
+      'totalQuestions': 0,
+      'questionCount': 0,
+      'order': 0,
+      'isPublished': true,
+      'isActive': true,
+      'visibility': 'public',
+      'source': 'manual',
+      'createdByUid': uid,
+      'createdByEmail': creatorEmail.trim().toLowerCase(),
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    final batch = _db.batch();
+    batch.set(docRef, payload);
+    batch.set(globalRef, {
+      ...payload,
+      'sourceCollection': 'cuetTests',
+      'difficulty': normalizedTrack.replaceAll('_', ' '),
+      'category': category.trim(),
+      'scheduledAt': FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+    return docRef.id;
   }
 
   Stream<List<TestAttempt>> streamTestAttempts(String uid) {
@@ -966,14 +1126,25 @@ class FirestoreService {
     });
   }
 
-  Stream<List<StudyResource>> streamResources({String? subjectId}) {
-    final collection = _db.collection(AppConstants.resourcesCollection);
-    final query = subjectId != null
-        ? collection.where('subjectId', isEqualTo: subjectId)
-        : collection;
+  Stream<List<StudyResource>> streamResources({
+    String? subjectId,
+    String? track,
+  }) {
+    Query<Map<String, dynamic>> query =
+        _db.collection(AppConstants.resourcesCollection);
+    final normalizedTrack = track?.trim().toUpperCase();
+    if (subjectId != null && subjectId.trim().isNotEmpty) {
+      query = query.where('subjectId', isEqualTo: subjectId.trim());
+    }
+    if (normalizedTrack != null && normalizedTrack.isNotEmpty) {
+      query = query.where('track', isEqualTo: normalizedTrack);
+    }
 
     return query.snapshots().map((snap) {
-      return snap.docs.map(StudyResource.fromFirestore).toList();
+      return snap.docs
+          .map(StudyResource.fromFirestore)
+          .where((r) => r.isPublished)
+          .toList();
     });
   }
 

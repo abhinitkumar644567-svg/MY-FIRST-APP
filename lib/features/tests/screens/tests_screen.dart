@@ -111,6 +111,7 @@ class _TestsScreenState extends State<TestsScreen> {
                         )
                       : _TestsList(
                           uid: widget.profile.uid,
+                          trackKey: widget.profile.normalizedTrackKey,
                           firestore: firestore,
                           onlyUpcoming: _selectedSegment == 1,
                           bottomClearance: bottomClearance,
@@ -128,12 +129,14 @@ class _TestsScreenState extends State<TestsScreen> {
 class _TestsList extends StatelessWidget {
   const _TestsList({
     required this.uid,
+    required this.trackKey,
     required this.firestore,
     required this.onlyUpcoming,
     required this.bottomClearance,
   });
 
   final String uid;
+  final String trackKey;
   final FirestoreService firestore;
   final bool onlyUpcoming;
   final double bottomClearance;
@@ -141,7 +144,7 @@ class _TestsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<OnlineTest>>(
-      stream: firestore.streamTests(),
+      stream: firestore.streamTests(track: trackKey),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return ListView(

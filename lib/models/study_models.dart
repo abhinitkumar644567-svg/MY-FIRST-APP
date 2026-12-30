@@ -195,6 +195,8 @@ class OnlineTest {
     this.order = 0,
     this.examType,
     this.exam,
+    this.track,
+    this.category,
     this.chapter,
     this.sourceCollection,
     this.rawQuestions = const [],
@@ -215,6 +217,8 @@ class OnlineTest {
   final int order;
   final String? examType;
   final String? exam;
+  final String? track;
+  final String? category;
   final String? chapter;
   final String? sourceCollection;
   final List<Map<String, dynamic>> rawQuestions;
@@ -269,6 +273,8 @@ class OnlineTest {
           0,
       examType: data['examType'] as String?,
       exam: data['exam'] as String?,
+      track: data['track'] as String?,
+      category: data['category'] as String?,
       chapter: data['chapter'] as String?,
       sourceCollection: data['sourceCollection'] as String?,
       rawQuestions: safeQuestions,
@@ -372,6 +378,9 @@ class StudyResource {
     this.level = 'All Levels',
     this.url,
     this.summary,
+    this.track,
+    this.category,
+    this.isPublished = true,
   });
 
   final String id;
@@ -383,6 +392,9 @@ class StudyResource {
   final String level;
   final String? url;
   final String? summary;
+  final String? track;
+  final String? category;
+  final bool isPublished;
 
   factory StudyResource.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc,
@@ -398,6 +410,9 @@ class StudyResource {
       level: (data['level'] as String?) ?? 'Core',
       url: data['url'] as String?,
       summary: data['summary'] as String?,
+      track: data['track'] as String?,
+      category: data['category'] as String?,
+      isPublished: (data['isPublished'] as bool?) ?? true,
     );
   }
 }

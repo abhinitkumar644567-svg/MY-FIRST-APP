@@ -57,6 +57,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late Stream<List<ActivityItem>> _activityStream;
   late Stream<List<StudyResource>> _resourcesStream;
   String? _streamsUid;
+  String? _streamsTrackKey;
 
   DateTime? _notificationsSeenAt;
   AppUpdateInfo? _availableUpdate;
@@ -64,22 +65,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   UpdateProgress _updateProgress =
       const UpdateProgress(stage: UpdateInstallStage.idle);
 
-  void _initStreams(String uid) {
-    if (_streamsUid == uid) return;
-    _streamsUid = uid;
+  void _initStreams(UserProfile profile) {
+    final trackKey = profile.normalizedTrackKey;
+    if (_streamsUid == profile.uid && _streamsTrackKey == trackKey) return;
     final firestore = context.read<FirestoreService>();
-    _progressStream = firestore.streamSubjectProgress(uid);
-    _announcementsStream = firestore.streamAnnouncements();
-    _testsStream = firestore.streamTests();
-    _activityStream = firestore.streamActivity(uid);
-    _resourcesStream = firestore.streamResources();
+    if (_streamsUid != profile.uid) {
+      _streamsUid = profile.uid;
+      _progressStream = firestore.streamSubjectProgress(profile.uid);
+      _announcementsStream = firestore.streamAnnouncements();
+      _activityStream = firestore.streamActivity(profile.uid);
+    }
+    _streamsTrackKey = trackKey;
+    _testsStream = firestore.streamTests(track: trackKey);
+    _resourcesStream = firestore.streamResources(track: trackKey);
   }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _initStreams(widget.profile.uid);
+    _initStreams(widget.profile);
     _loadSeenTimestamp();
     // Always bypass stale resume cooldown on cold app entry / Home load.
     _checkForAppUpdate(force: true);
@@ -88,8 +93,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(covariant HomeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.profile.uid != widget.profile.uid) {
-      _initStreams(widget.profile.uid);
+    if (oldWidget.profile.uid != widget.profile.uid ||
+        oldWidget.profile.normalizedTrackKey !=
+            widget.profile.normalizedTrackKey) {
+      _initStreams(widget.profile);
     }
   }
 

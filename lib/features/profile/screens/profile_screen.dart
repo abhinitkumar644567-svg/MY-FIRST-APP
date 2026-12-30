@@ -19,6 +19,7 @@ import '../../home/widgets/update_banner_card.dart';
 import '../../leaderboard/screens/leaderboard_screen.dart';
 import '../../study/screens/notes_screen.dart';
 import '../widgets/avatar_picker_sheet.dart';
+import '../widgets/track_picker_sheet.dart';
 import 'edit_profile_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -89,6 +90,7 @@ class ProfileScreen extends StatelessWidget {
             ? l10n.t('common.statusActive', 'Active')
             : profile.accountStatus[0].toUpperCase() +
                 profile.accountStatus.substring(1));
+    final activeTrack = profile.studyTrack;
 
     return SafeArea(
       bottom: false,
@@ -183,6 +185,12 @@ class ProfileScreen extends StatelessWidget {
                                 label: statusLabel,
                                 color: context.glass.success,
                               ),
+                              _StatusBadge(
+                                label: activeTrack.shortLabel(
+                                  isHindi: l10n.isHindi,
+                                ),
+                                color: activeTrack.accentColor,
+                              ),
                             ],
                           ),
                         ],
@@ -241,6 +249,23 @@ class ProfileScreen extends StatelessWidget {
                 },
               ),
               const SizedBox(height: 14),
+              ElevatedSurfaceCard(
+                key: const ValueKey('profile_change_track_card'),
+                borderRadius: 20,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                child: _SettingsRow(
+                  icon: activeTrack.icon,
+                  iconColor: activeTrack.accentColor,
+                  title: l10n.t('track.changeTitle', 'Change Class / Track'),
+                  subtitle:
+                      '${activeTrack.label(isHindi: l10n.isHindi)} · ${activeTrack.subtitle(isHindi: l10n.isHindi)}',
+                  onTap: () => TrackPickerSheet.show(
+                    context,
+                    profile: profile,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               ElevatedSurfaceCard(
                 borderRadius: 20,
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),

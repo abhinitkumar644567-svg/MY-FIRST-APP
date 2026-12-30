@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../core/constants/app_constants.dart';
+import 'study_track.dart';
 
 /// Private Firestore user profile stored at `users/{uid}` (owner + admin only).
 /// Passwords are never stored in Firestore.
@@ -17,6 +18,9 @@ class UserProfile {
     this.role = AppConstants.defaultRole,
     this.accountStatus = AppConstants.defaultAccountStatus,
     this.grade,
+    this.track,
+    this.selectedClass,
+    this.trackKey,
     this.board,
     this.section,
     this.school,
@@ -36,12 +40,27 @@ class UserProfile {
   final String role;
   final String accountStatus;
   final String? grade;
+  final String? track;
+  final String? selectedClass;
+  final String? trackKey;
   final String? board;
   final String? section;
   final String? school;
   final String? city;
   final String? goal;
   final bool profileCompleted;
+
+  /// Resolved canonical [StudyTrack] (prefers explicit `trackKey` / `track` /
+  /// `selectedClass`, with backward-compatible fallback to legacy `grade`).
+  StudyTrack get studyTrack => StudyTrack.resolveFromProfile(
+        trackKey: trackKey,
+        track: track,
+        selectedClass: selectedClass,
+        grade: grade,
+      );
+
+  /// Normalized track key (`CLASS_9`, `CLASS_10`, `CLASS_11`, `CLASS_12`, `CUET`, `COMPETITIVE`).
+  String get normalizedTrackKey => studyTrack.key;
 
   bool get hasValidPhone =>
       (phone?.replaceAll(RegExp(r'[\s\-()]'), '').length ?? 0) >= 10;
@@ -50,7 +69,9 @@ class UserProfile {
       profileCompleted &&
       fullName.trim().length >= 2 &&
       hasValidPhone &&
-      (grade?.trim().isNotEmpty ?? false) &&
+      ((grade?.trim().isNotEmpty ?? false) ||
+          (track?.trim().isNotEmpty ?? false) ||
+          (trackKey?.trim().isNotEmpty ?? false)) &&
       (board?.trim().isNotEmpty ?? false);
 
   bool get isActive => accountStatus == 'active';
@@ -91,13 +112,23 @@ class UserProfile {
       if (grade?.trim().isNotEmpty ?? false) grade!.trim(),
       if (board?.trim().isNotEmpty ?? false) board!.trim(),
     ];
-    return parts.isEmpty ? 'Student' : parts.join(' · ');
+    return parts.isEmpty ? studyTrack.labelEn : parts.join(' · ');
   }
 
   factory UserProfile.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc,
   ) {
     final data = doc.data() ?? const <String, dynamic>{};
+    final grade = data['grade'] as String?;
+    final rawTrack = data['track'] as String?;
+    final rawSelectedClass = data['selectedClass'] as String?;
+    final rawTrackKey = data['trackKey'] as String?;
+    final resolved = StudyTrack.resolveFromProfile(
+      trackKey: rawTrackKey,
+      track: rawTrack,
+      selectedClass: rawSelectedClass,
+      grade: grade,
+    );
     return UserProfile(
       uid: (data['uid'] as String?) ?? doc.id,
       fullName: (data['fullName'] as String?) ?? '',
@@ -110,7 +141,15 @@ class UserProfile {
       role: (data['role'] as String?) ?? AppConstants.defaultRole,
       accountStatus: (data['accountStatus'] as String?) ??
           AppConstants.defaultAccountStatus,
-      grade: data['grade'] as String?,
+      grade: grade,
+      track: rawTrack?.trim().isNotEmpty == true ? rawTrack!.trim() : resolved.key,
+      selectedClass: rawSelectedClass?.trim().isNotEmpty == true
+          ? rawSelectedClass!.trim()
+          : (grade?.trim().isNotEmpty == true
+              ? grade!.trim()
+              : resolved.selectedClassValue),
+      trackKey:
+          rawTrackKey?.trim().isNotEmpty == true ? rawTrackKey!.trim() : resolved.key,
       board: data['board'] as String?,
       section: data['section'] as String?,
       school: data['school'] as String?,
@@ -122,6 +161,7 @@ class UserProfile {
 
   /// Payload used when initially creating the student document.
   Map<String, dynamic> toCreateMap() {
+    final resolved = studyTrack;
     return {
       'uid': uid,
       'fullName': fullName.trim(),
@@ -135,6 +175,11 @@ class UserProfile {
       'role': AppConstants.defaultRole,
       'accountStatus': AppConstants.defaultAccountStatus,
       if (grade != null && grade!.trim().isNotEmpty) 'grade': grade!.trim(),
+      'track': resolved.key,
+      'selectedClass': (selectedClass?.trim().isNotEmpty ?? false)
+          ? selectedClass!.trim()
+          : resolved.selectedClassValue,
+      'trackKey': resolved.key,
       if (board != null && board!.trim().isNotEmpty) 'board': board!.trim(),
       if (section != null && section!.trim().isNotEmpty)
         'section': section!.trim(),
@@ -154,7 +199,9 @@ class UserProfile {
       'profileImage': profileImage,
       if (avatarId != null && avatarId!.trim().isNotEmpty)
         'avatarId': avatarId!.trim(),
-      'grade': (grade?.trim().isNotEmpty ?? false) ? grade!.trim() : 'Student',
+      'grade': (grade?.trim().isNotEmpty ?? false)
+          ? grade!.trim()
+          : studyTrack.selectedClassValue,
       'board': (board?.trim().isNotEmpty ?? false) ? board!.trim() : '',
       'section': (section?.trim().isNotEmpty ?? false) ? section!.trim() : '',
       'accountStatus': AppConstants.defaultAccountStatus,
@@ -171,6 +218,9 @@ class UserProfile {
     bool clearProfileImage = false,
     DateTime? lastLogin,
     String? grade,
+    String? track,
+    String? selectedClass,
+    String? trackKey,
     String? board,
     String? section,
     String? school,
@@ -191,6 +241,9 @@ class UserProfile {
       role: role,
       accountStatus: accountStatus,
       grade: grade ?? this.grade,
+      track: track ?? this.track,
+      selectedClass: selectedClass ?? this.selectedClass,
+      trackKey: trackKey ?? this.trackKey,
       board: board ?? this.board,
       section: section ?? this.section,
       school: school ?? this.school,
@@ -202,6 +255,7 @@ class UserProfile {
 
   /// Lightweight JSON map for local cold-start cache (never stores passwords).
   Map<String, dynamic> toCacheJson() {
+    final resolved = studyTrack;
     return {
       'uid': uid,
       'fullName': fullName,
@@ -214,6 +268,9 @@ class UserProfile {
       'role': role,
       'accountStatus': accountStatus,
       'grade': grade,
+      'track': track ?? resolved.key,
+      'selectedClass': selectedClass ?? resolved.selectedClassValue,
+      'trackKey': trackKey ?? resolved.key,
       'board': board,
       'section': section,
       'school': school,
@@ -224,6 +281,10 @@ class UserProfile {
   }
 
   factory UserProfile.fromCacheJson(Map<String, dynamic> data) {
+    final grade = data['grade'] as String?;
+    final rawTrack = data['track'] as String?;
+    final rawSelectedClass = data['selectedClass'] as String?;
+    final rawTrackKey = data['trackKey'] as String?;
     return UserProfile(
       uid: (data['uid'] as String?) ?? '',
       fullName: (data['fullName'] as String?) ?? '',
@@ -236,7 +297,10 @@ class UserProfile {
       role: (data['role'] as String?) ?? AppConstants.defaultRole,
       accountStatus: (data['accountStatus'] as String?) ??
           AppConstants.defaultAccountStatus,
-      grade: data['grade'] as String?,
+      grade: grade,
+      track: rawTrack,
+      selectedClass: rawSelectedClass,
+      trackKey: rawTrackKey,
       board: data['board'] as String?,
       section: data['section'] as String?,
       school: data['school'] as String?,

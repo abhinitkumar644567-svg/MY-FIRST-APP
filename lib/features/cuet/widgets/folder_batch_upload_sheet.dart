@@ -78,10 +78,13 @@ class _FolderBatchUploadSheetState extends State<FolderBatchUploadSheet> {
     ('chemistry', 'Chemistry (रसायन विज्ञान)'),
     ('mathematics', 'Mathematics (गणित)'),
     ('biology', 'Biology (जीव विज्ञान)'),
+    ('science', 'Science (विज्ञान)'),
+    ('social_science', 'Social Science (सामाजिक विज्ञान)'),
     ('hindi', 'Hindi (हिन्दी)'),
     ('english', 'English (अंग्रेजी)'),
     ('gat', 'GAT (General Aptitude Test)'),
     ('general_test', 'General Test'),
+    ('general_awareness', 'GK & Current Affairs'),
   ];
 
   @override

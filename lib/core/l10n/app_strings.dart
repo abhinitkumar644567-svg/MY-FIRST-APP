@@ -133,6 +133,8 @@ abstract final class AppStrings {
     'edit.phone': 'Phone number * (private)',
     'edit.phoneError': 'Enter a valid 10–15 digit phone number.',
     'edit.class': 'Class *',
+    'edit.trackLabel': 'Class / Exam Track *',
+    'edit.fullNameHint': 'Enter your full name',
     'edit.board': 'Board *',
     'edit.stream': 'Stream / Section',
     'edit.school': 'School (optional)',
@@ -142,6 +144,12 @@ abstract final class AppStrings {
     'edit.saveChanges': 'Save Changes',
     'edit.savedMsg': 'Profile & directory synced.',
     'edit.saveError': 'Could not update profile.',
+    'track.changeTitle': 'Change Class / Track',
+    'track.changeShort': 'Change',
+    'track.changeSubtitle':
+        'Your Study tab updates immediately to match your choice. Chats & Leaderboard stay shared.',
+    'track.setupSubtitle':
+        'Select your class or exam track to personalize your Study hub.',
 
     // Common actions
     'common.cancel': 'Cancel',
@@ -161,6 +169,7 @@ abstract final class AppStrings {
     'study.cuetTestsSub': '7 subjects incl. GAT · 60-min mock tests',
     'study.class12Tests': 'Class 12th Tests',
     'study.class12TestsSub': '6 subjects · 60-min mock tests',
+    'study.subjectsProgress': 'Subjects & Progress',
     'study.chaptersCompleted': '{done} of {total} chapters completed',
 
     // CUET JSON Uploader
@@ -449,6 +458,8 @@ abstract final class AppStrings {
     'edit.phone': 'फ़ोन नंबर * (निजी)',
     'edit.phoneError': 'सही 10–15 अंकों का फ़ोन नंबर दर्ज करें।',
     'edit.class': 'कक्षा *',
+    'edit.trackLabel': 'कक्षा / परीक्षा ट्रैक *',
+    'edit.fullNameHint': 'अपना पूरा नाम लिखें',
     'edit.board': 'बोर्ड *',
     'edit.stream': 'स्ट्रीम / संकाय',
     'edit.school': 'स्कूल (वैकल्पिक)',
@@ -458,6 +469,12 @@ abstract final class AppStrings {
     'edit.saveChanges': 'बदलाव सहेजें',
     'edit.savedMsg': 'प्रोफ़ाइल और निर्देशिका सहेजी गई।',
     'edit.saveError': 'प्रोफ़ाइल अपडेट नहीं हो सकी।',
+    'track.changeTitle': 'कक्षा / ट्रैक बदलें',
+    'track.changeShort': 'बदलें',
+    'track.changeSubtitle':
+        'आपकी पढ़ाई टैब तुरंत बदल जाएगी। चैट्स और Leaderboard सभी के लिए साझा रहेंगे।',
+    'track.setupSubtitle':
+        'अपनी कक्षा या परीक्षा ट्रैक चुनें ताकि पढ़ाई अनुभाग उसी के अनुसार दिखे।',
 
     // Common actions
     'common.cancel': 'रद्द करें',
@@ -477,6 +494,7 @@ abstract final class AppStrings {
     'study.cuetTestsSub': 'GAT सहित 7 विषय · 60 मिनट के मॉक टेस्ट',
     'study.class12Tests': 'कक्षा 12 टेस्ट',
     'study.class12TestsSub': '6 विषय · 60 मिनट के मॉक टेस्ट',
+    'study.subjectsProgress': 'विषय और प्रगति',
     'study.chaptersCompleted': '{total} में से {done} अध्याय पूरे',
 
     // CUET JSON Uploader

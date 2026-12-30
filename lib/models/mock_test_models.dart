@@ -960,6 +960,198 @@ class CuetSubjectConfig {
     ),
   ];
 
+  /// Default subjects for Class 9th / Class 10th Study Hub.
+  static List<CuetSubjectConfig> class9To10Defaults(String classLabel) => [
+        CuetSubjectConfig(
+          id: 'mathematics',
+          name: 'Mathematics',
+          shortLabel: 'MAT',
+          description: 'गणित · $classLabel',
+          iconKey: 'function',
+          colorHex: '#EA580C',
+          order: 0,
+          slotCount: 12,
+        ),
+        CuetSubjectConfig(
+          id: 'science',
+          name: 'Science',
+          shortLabel: 'SCI',
+          description: 'विज्ञान · $classLabel',
+          iconKey: 'flask',
+          colorHex: '#059669',
+          order: 1,
+          slotCount: 12,
+        ),
+        CuetSubjectConfig(
+          id: 'social_science',
+          name: 'Social Science',
+          shortLabel: 'SST',
+          description: 'सामाजिक विज्ञान · $classLabel',
+          iconKey: 'compass',
+          colorHex: '#7C3AED',
+          order: 2,
+          slotCount: 12,
+        ),
+        CuetSubjectConfig(
+          id: 'english',
+          name: 'English',
+          shortLabel: 'ENG',
+          description: 'अंग्रेजी · $classLabel',
+          iconKey: 'book',
+          colorHex: '#2563EB',
+          order: 3,
+          slotCount: 12,
+        ),
+        CuetSubjectConfig(
+          id: 'hindi',
+          name: 'Hindi',
+          shortLabel: 'HIN',
+          description: 'हिन्दी · $classLabel',
+          iconKey: 'text',
+          colorHex: '#D97706',
+          order: 4,
+          slotCount: 12,
+        ),
+      ];
+
+  /// Default subjects for Class 11th Study Hub.
+  static const List<CuetSubjectConfig> class11Defaults = [
+    CuetSubjectConfig(
+      id: 'physics',
+      name: 'Physics',
+      shortLabel: 'PHY',
+      description: 'भौतिकी · Class 11th',
+      iconKey: 'bolt',
+      colorHex: '#0284C7',
+      order: 0,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'chemistry',
+      name: 'Chemistry',
+      shortLabel: 'CHM',
+      description: 'रसायन विज्ञान · Class 11th',
+      iconKey: 'flask',
+      colorHex: '#059669',
+      order: 1,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'mathematics',
+      name: 'Mathematics',
+      shortLabel: 'MAT',
+      description: 'गणित · Class 11th',
+      iconKey: 'function',
+      colorHex: '#EA580C',
+      order: 2,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'biology',
+      name: 'Biology',
+      shortLabel: 'BIO',
+      description: 'जीव विज्ञान · Class 11th',
+      iconKey: 'leaf',
+      colorHex: '#DC2626',
+      order: 3,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'hindi',
+      name: 'Hindi',
+      shortLabel: 'HIN',
+      description: 'हिन्दी · Class 11th',
+      iconKey: 'text',
+      colorHex: '#D97706',
+      order: 4,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'english',
+      name: 'English',
+      shortLabel: 'ENG',
+      description: 'अंग्रेजी · Class 11th',
+      iconKey: 'book',
+      colorHex: '#2563EB',
+      order: 5,
+      slotCount: 12,
+    ),
+  ];
+
+  /// Default subjects for Competitive Exams Hub (JEE / NEET / General Prep).
+  static const List<CuetSubjectConfig> competitiveDefaults = [
+    CuetSubjectConfig(
+      id: 'physics',
+      name: 'Physics (JEE / NEET)',
+      shortLabel: 'PHY',
+      description: 'Mechanics, EM, Modern Physics & PYQs',
+      iconKey: 'bolt',
+      colorHex: '#0284C7',
+      order: 0,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'chemistry',
+      name: 'Chemistry (JEE / NEET)',
+      shortLabel: 'CHM',
+      description: 'Physical, Organic, Inorganic & PYQs',
+      iconKey: 'flask',
+      colorHex: '#059669',
+      order: 1,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'mathematics',
+      name: 'Mathematics (JEE)',
+      shortLabel: 'MAT',
+      description: 'Calculus, Algebra, Coordinate & PYQs',
+      iconKey: 'function',
+      colorHex: '#EA580C',
+      order: 2,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'biology',
+      name: 'Biology (NEET)',
+      shortLabel: 'BIO',
+      description: 'Botany, Zoology, NCERT & PYQs',
+      iconKey: 'leaf',
+      colorHex: '#DC2626',
+      order: 3,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'general_test',
+      name: 'Reasoning & Quant',
+      shortLabel: 'APT',
+      description: 'Aptitude, Data Interpretation & Practice',
+      iconKey: 'compass',
+      colorHex: '#7C3AED',
+      order: 4,
+      slotCount: 12,
+    ),
+    CuetSubjectConfig(
+      id: 'general_awareness',
+      name: 'GK & Current Affairs',
+      shortLabel: 'GK',
+      description: 'Static GK, Polity, Economy & PYQs',
+      iconKey: 'sparkles',
+      colorHex: '#4F46E5',
+      order: 5,
+      slotCount: 12,
+    ),
+  ];
+
+  static List<CuetSubjectConfig> defaultsForExam(TestExamType exam) =>
+      switch (exam) {
+        TestExamType.class9 => class9To10Defaults('Class 9th'),
+        TestExamType.class10 => class9To10Defaults('Class 10th'),
+        TestExamType.class11 => class11Defaults,
+        TestExamType.class12 => class12Defaults,
+        TestExamType.cuetUg => defaults,
+        TestExamType.competitive => competitiveDefaults,
+      };
+
   /// Returns localized Hindi or English display name matching app language toggle.
   String displayName({required bool isHindi}) {
     if (!isHindi) return name;
@@ -968,19 +1160,26 @@ class CuetSubjectConfig {
       'chemistry' => 'रसायन विज्ञान',
       'mathematics' || 'math' => 'गणित',
       'biology' => 'जीव विज्ञान',
+      'science' => 'विज्ञान',
+      'social_science' => 'सामाजिक विज्ञान',
       'hindi' => 'हिन्दी',
       'english' => 'अंग्रेजी',
       'gat' => 'GAT',
       'general_test' => 'General Test',
+      'general_awareness' => 'सामान्य ज्ञान',
       _ => name,
     };
   }
 }
 
-/// Canonical exam identifiers written to Firestore `exam` field.
+/// Canonical exam / track identifiers written to Firestore `exam` and `track` fields.
 enum TestExamType {
+  class9('CLASS_9', 'class9', 'Class 9'),
+  class10('CLASS_10', 'class10', 'Class 10'),
+  class11('CLASS_11', 'class11', 'Class 11'),
+  class12('CLASS_12', 'class12', 'Class 12th'),
   cuetUg('CUET_UG', 'cuet', 'CUET UG'),
-  class12('CLASS_12', 'class12', 'Class 12th');
+  competitive('COMPETITIVE', 'competitive', 'Competitive Exams');
 
   const TestExamType(this.firestoreValue, this.legacyExamType, this.label);
 
@@ -988,23 +1187,74 @@ enum TestExamType {
   final String legacyExamType;
   final String label;
 
-  /// Normalizes legacy or user-entered exam strings safely.
+  /// Canonical `track` value (`CLASS_9`, `CLASS_10`, `CLASS_11`, `CLASS_12`, `CUET`, `COMPETITIVE`).
+  String get trackKey => switch (this) {
+        TestExamType.class9 => 'CLASS_9',
+        TestExamType.class10 => 'CLASS_10',
+        TestExamType.class11 => 'CLASS_11',
+        TestExamType.class12 => 'CLASS_12',
+        TestExamType.cuetUg => 'CUET',
+        TestExamType.competitive => 'COMPETITIVE',
+      };
+
+  String localizedLabel({required bool isHindi}) => switch (this) {
+        TestExamType.class9 => isHindi ? 'कक्षा 9' : 'Class 9',
+        TestExamType.class10 => isHindi ? 'कक्षा 10' : 'Class 10',
+        TestExamType.class11 => isHindi ? 'कक्षा 11' : 'Class 11',
+        TestExamType.class12 => isHindi ? 'कक्षा 12' : 'Class 12th',
+        TestExamType.cuetUg => isHindi ? 'CUET (UG)' : 'CUET UG',
+        TestExamType.competitive =>
+          isHindi ? 'प्रतियोगी परीक्षाएँ' : 'Competitive Exams',
+      };
+
+  /// Normalizes legacy or user-entered exam/track strings safely.
   static TestExamType normalize(String? raw) {
-    final clean = (raw ?? '').trim().toUpperCase().replaceAll(RegExp(r'[\s-]+'), '_');
+    final clean =
+        (raw ?? '').trim().toUpperCase().replaceAll(RegExp(r'[\s\-/]+'), '_');
+    if (clean.contains('CLASS_9') ||
+        clean.contains('CLASS9') ||
+        clean == '9TH' ||
+        clean == '9') {
+      return TestExamType.class9;
+    }
+    if (clean.contains('CLASS_10') ||
+        clean.contains('CLASS10') ||
+        clean == '10TH' ||
+        clean == '10') {
+      return TestExamType.class10;
+    }
+    if (clean.contains('CLASS_11') ||
+        clean.contains('CLASS11') ||
+        clean == '11TH' ||
+        clean == '11') {
+      return TestExamType.class11;
+    }
     if (clean.contains('CLASS_12') ||
         clean.contains('CLASS12') ||
         clean.contains('12TH') ||
         clean == 'BOARD') {
       return TestExamType.class12;
     }
+    if (clean.contains('COMPET') ||
+        clean.contains('JEE') ||
+        clean.contains('NEET') ||
+        clean.contains('PYQ') ||
+        clean.contains('NDA') ||
+        clean.contains('SSC')) {
+      return TestExamType.competitive;
+    }
     return TestExamType.cuetUg;
   }
 
-  /// Checks whether a Firestore doc's `exam` / `examType` matches this hub.
+  /// Checks whether a Firestore doc's `track` / `exam` / `examType` matches this hub.
   bool matchesDoc(Map<String, dynamic> data) {
+    final explicitTrack = (data['track'] ?? data['trackKey'])?.toString();
+    if (explicitTrack != null && explicitTrack.trim().isNotEmpty) {
+      return normalize(explicitTrack) == this;
+    }
     final rawExam = (data['exam'] ?? data['examType'])?.toString();
     if (rawExam == null || rawExam.trim().isEmpty) {
-      // Legacy docs without an `exam` field belong to CUET_UG (zero data loss).
+      // Legacy docs without an `exam` or `track` field belong to CUET_UG (zero data loss).
       return this == TestExamType.cuetUg;
     }
     return normalize(rawExam) == this;
