@@ -11,6 +11,7 @@ import '../../../core/utils/app_notifier.dart';
 import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../models/simulation_item.dart';
+import '../../../services/simulations_class10_seed.dart';
 import '../../../services/simulations_repository.dart';
 import '../widgets/class_selector_bar.dart';
 import 'simulation_runner_screen.dart';
@@ -91,18 +92,26 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
     super.dispose();
   }
 
+  List<SimulationItem> _mergeWithClass10(List<SimulationItem> base) {
+    final byId = <String, SimulationItem>{
+      for (final item in class10SimulationsSeed) item.id: item,
+      for (final item in base) item.id: item,
+    };
+    return byId.values.toList()..sort((a, b) => a.order.compareTo(b.order));
+  }
+
   Future<void> _loadCatalog() async {
     try {
       final seed = await _repo.loadSeededCatalog();
       if (mounted) {
         setState(() {
-          _allItems = seed;
+          _allItems = _mergeWithClass10(seed);
           _loading = false;
         });
       }
       final synced = await _repo.syncFromFirestore();
       if (mounted) {
-        setState(() => _allItems = synced);
+        setState(() => _allItems = _mergeWithClass10(synced));
       }
     } catch (e) {
       if (mounted) {
