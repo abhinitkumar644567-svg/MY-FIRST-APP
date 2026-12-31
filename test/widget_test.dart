@@ -785,7 +785,7 @@ void main() {
   });
 
   testWidgets(
-      'SimulationsHubScreen shows 4 subject buttons, defaults to 12th, and handles 11th placeholder',
+      'SimulationsHubScreen shows 4 subject buttons, defaults to 12th, and loads Class 9, 10 & 11 PhET sims',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -814,12 +814,15 @@ void main() {
 
     await tester.tap(find.text('11th'));
     await tester.pumpAndSettle();
-    expect(find.text('Class 11th Physics'), findsOneWidget);
-    expect(find.text('Explore Class 12th'), findsOneWidget);
+    expect(find.text('Projectile Motion'), findsOneWidget);
 
-    await tester.tap(find.text('Explore Class 12th'));
+    await tester.tap(find.text('10th'));
     await tester.pumpAndSettle();
-    expect(find.text('Charges and Fields'), findsOneWidget);
+    expect(find.text("Ohm's Law"), findsOneWidget);
+
+    await tester.tap(find.text('9th'));
+    await tester.pumpAndSettle();
+    expect(find.text('Forces and Motion: Basics'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

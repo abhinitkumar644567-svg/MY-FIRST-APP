@@ -343,5 +343,207 @@ abstract final class SimulationStringsHi {
       title: 'घातांकी और लॉजिस्टिक जनसंख्या वृद्धि',
       subtitle: defaultConceptFlowSubtitle,
     ),
+
+    // ── Class 9 PhET Simulations (13) ──
+    'c9_physics_forces_and_motion_basics': (
+      title: 'बल और गति: मूल बातें (Forces and Motion: Basics)',
+      subtitle: 'परिणामी बल, घर्षण, गति और न्यूटन के नियमों का अध्ययन',
+    ),
+    'c9_physics_masses_and_springs': (
+      title: 'द्रव्यमान और स्प्रिंग (Masses and Springs)',
+      subtitle: 'स्प्रिंग खिंचाव, दोलन और ऊर्जा रूपांतरण देखें',
+    ),
+    'c9_physics_pendulum_lab': (
+      title: 'लोलक लैब (Pendulum Lab)',
+      subtitle: 'लंबाई, द्रव्यमान व गुरुत्व के साथ आवर्तकाल मापें',
+    ),
+    'c9_physics_sound_waves': (
+      title: 'ध्वनि तरंगें (Sound Waves)',
+      subtitle: 'आवृत्ति और आयाम बदलकर संपीड़न तरंगें देखें',
+    ),
+    'c9_physics_wave_on_a_string': (
+      title: 'डोरी पर तरंग (Wave on a String)',
+      subtitle: 'आयाम, आवृत्ति, अवमंदन और तनाव समायोजित करें',
+    ),
+    'c9_chem_states_of_matter_basics': (
+      title: 'पदार्थ की अवस्थाएँ: मूल बातें (States of Matter: Basics)',
+      subtitle: 'गर्म या ठंडा करके ठोस, द्रव व गैस अवस्था देखें',
+    ),
+    'c9_chem_build_an_atom': (
+      title: 'परमाणु बनाएँ (Build an Atom)',
+      subtitle: 'प्रोटॉन, न्यूट्रॉन और इलेक्ट्रॉन जोड़कर तत्व व आयन बनाएँ',
+    ),
+    'c9_chem_isotopes_and_atomic_mass': (
+      title: 'समस्थानिक और परमाणु द्रव्यमान (Isotopes and Atomic Mass)',
+      subtitle: 'स्थिर समस्थानिक और औसत परमाणु द्रव्यमान समझें',
+    ),
+    'c9_chem_density': (
+      title: 'घनत्व (Density)',
+      subtitle: 'द्रव्यमान, आयतन और उत्प्लावन से तैरना व डूबना जांचें',
+    ),
+    'c9_math_graphing_lines': (
+      title: 'रेखाओं का ग्राफ़ (Graphing Lines)',
+      subtitle: 'ढाल और y-अंतःखंड से रैखिक समीकरण प्लॉट करें',
+    ),
+    'c9_math_area_builder': (
+      title: 'क्षेत्रफल निर्माता (Area Builder)',
+      subtitle: 'आकृतियाँ बनाकर क्षेत्रफल और परिमाप की तुलना करें',
+    ),
+    'c9_math_function_builder': (
+      title: 'फलन निर्माता (Function Builder)',
+      subtitle: 'नियम मशीन द्वारा इनपुट को आउटपुट में बदलकर समझें',
+    ),
+    'c9_math_vector_addition': (
+      title: 'सदिश योग (Vector Addition)',
+      subtitle: 'सदिशों को जोड़ें और उनके घटक व परिणामी देखें',
+    ),
+
+    // ── Class 10 PhET Simulations & Summaries ──
+    'c10_physics_ohms_law': (
+      title: 'ओम का नियम (Ohm\'s Law)',
+      subtitle: 'वोल्टेज, धारा और प्रतिरोध के संबंध का दृश्य अध्ययन',
+    ),
+    'c10_physics_circuit_dc': (
+      title: 'परिपथ निर्माण किट: DC (Circuit Construction Kit: DC)',
+      subtitle: 'श्रेणी और समांतर क्रम में प्रतिरोधक परिपथ बनाएँ',
+    ),
+    'c10_physics_bending_light': (
+      title: 'प्रकाश का अपवर्तन (Bending Light)',
+      subtitle: 'परावर्तन, अपवर्तन और स्नेल के नियम का प्रयोग',
+    ),
+    'c10_physics_geometric_optics': (
+      title: 'ज्यामितीय प्रकाशिकी (Geometric Optics)',
+      subtitle: 'अवतल/उत्तल दर्पण और लेंस के किरण आरेख',
+    ),
+    'c10_physics_magnets_electromagnets': (
+      title: 'चुंबक और विद्युत-चुंबक (Magnets and Electromagnets)',
+      subtitle: 'छड़ चुंबक व परिनालिका के चारों ओर चुंबकीय क्षेत्र रेखाएँ',
+    ),
+    'c10_physics_human_eye_concept': (
+      title: 'मानव नेत्र तथा रंगबिरंगा संसार',
+      subtitle: 'निकट/दूर दृष्टि दोष, प्रिज्म और प्रकाश प्रकीर्णन सारांश',
+    ),
+    'c10_physics_faradays_em_lab': (
+      title: 'फैराडे विद्युत-चुंबकीय लैब (Faraday\'s Electromagnetic Lab)',
+      subtitle: 'चुंबक, कुंडली और विद्युत-चुंबकीय प्रेरण का अध्ययन',
+    ),
+    'c10_chem_balancing_equations': (
+      title: 'रासायनिक समीकरण संतुलन (Balancing Chemical Equations)',
+      subtitle: 'दोनों पक्षों के परमाणुओं को संतुलित करने का अभ्यास',
+    ),
+    'c10_chem_ph_scale_basics': (
+      title: 'pH स्केल: मूल बातें (pH Scale: Basics)',
+      subtitle: 'दैनिक जीवन के अम्ल, क्षार और उदासीन विलयनों का pH जांचें',
+    ),
+    'c10_chem_ph_scale': (
+      title: 'pH स्केल (pH Scale)',
+      subtitle: 'रैखिक और लघुगणकीय पैमाने पर H3O+ व OH- सांद्रता देखें',
+    ),
+    'c10_chem_acid_base_solutions': (
+      title: 'अम्ल-क्षार विलयन (Acid-Base Solutions)',
+      subtitle: 'प्रबल व दुर्बल अम्ल-क्षार की चालकता और pH की तुलना',
+    ),
+    'c10_chem_reactants_products_leftovers': (
+      title: 'अभिकारक, उत्पाद और अवशेष (Reactants, Products and Leftovers)',
+      subtitle: 'सीमांत अभिकारक और बचे हुए परमाणुओं को समझें',
+    ),
+    'c10_chem_molecule_shapes': (
+      title: 'अणु आकृतियाँ (Molecule Shapes)',
+      subtitle: 'CH4, H2O, CO2 और NH3 की 3D आबंधन ज्यामिति देखें',
+    ),
+    'c10_chem_build_a_molecule': (
+      title: 'अणु बनाएँ (Build a Molecule)',
+      subtitle: 'मीथेन, जल और कार्बन यौगिकों के मॉडल बनाएँ',
+    ),
+    'c10_chem_reactivity_concept': (
+      title: 'धातु, अधातु और सक्रियता श्रेणी',
+      subtitle: 'विस्थापन अभिक्रिया, संक्षारण और आयनिक बंध सारांश',
+    ),
+    'c10_math_graphing_quadratics': (
+      title: 'द्विघात ग्राफ़ (Graphing Quadratics)',
+      subtitle: 'परवलय, शीर्ष, सममित अक्ष और मूलों का अध्ययन',
+    ),
+    'c10_math_equation_grapher': (
+      title: 'समीकरण ग्राफ़र (Equation Grapher)',
+      subtitle: 'गुणांक बदलकर रैखिक और द्विघात वक्रों की तुलना करें',
+    ),
+    'c10_math_graphing_lines': (
+      title: 'रेखाओं का ग्राफ़ (Graphing Lines)',
+      subtitle: 'रैखिक समीकरण, ढाल, अंतःखंड और प्रतिच्छेदन बिंदु',
+    ),
+    'c10_math_trig_tour': (
+      title: 'त्रिकोणमिति यात्रा (Trig Tour)',
+      subtitle: 'इकाई वृत्त पर sin, cos और tan मानों का अध्ययन',
+    ),
+    'c10_math_plinko_probability': (
+      title: 'प्रायिकता प्लिंको (Probability Plinko)',
+      subtitle: 'दोहराए गए परीक्षणों से प्रायिकता वितरण देखें',
+    ),
+    'c10_math_ap_surface_concept': (
+      title: 'समांतर श्रेणी और पृष्ठीय क्षेत्रफल सारांश',
+      subtitle: 'nवाँ पद, योग, शंकु, बेलन और गोले के सूत्र',
+    ),
+    'c10_bio_natural_selection': (
+      title: 'प्राकृतिक वरण (Natural Selection)',
+      subtitle: 'वंशानुगत लक्षण, प्रभावी एलील और अनुकूलन देखें',
+    ),
+    'c10_bio_gene_expression': (
+      title: 'जीन अभिव्यक्ति के मूल तत्व (Gene Expression Essentials)',
+      subtitle: 'देखें कि जीन कैसे प्रोटीन बनाकर लक्षण नियंत्रित करते हैं',
+    ),
+    'c10_bio_life_processes_concept': (
+      title: 'जैव प्रक्रम सारांश',
+      subtitle: 'प्रकाश संश्लेषण, श्वसन, वहन और उत्सर्जन',
+    ),
+    'c10_bio_control_environment_concept': (
+      title: 'नियंत्रण, समन्वय और हमारा पर्यावरण',
+      subtitle: 'प्रतिवर्ती चाप, हार्मोन, आहार श्रृंखला और ओज़ोन परत',
+    ),
+
+    // ── Class 11 PhET Simulations (11) ──
+    'c11_physics_projectile_motion': (
+      title: 'प्रक्षेप्य गति (Projectile Motion)',
+      subtitle: 'प्रक्षेपण कोण, परास, ऊँचाई और वायु प्रतिरोध का अध्ययन',
+    ),
+    'c11_physics_energy_skate_park': (
+      title: 'ऊर्जा स्केट पार्क (Energy Skate Park)',
+      subtitle: 'गतिज, स्थितिज, तापीय और कुल यांत्रिक ऊर्जा ट्रैक करें',
+    ),
+    'c11_physics_hookes_law': (
+      title: 'हुक का नियम (Hooke\'s Law)',
+      subtitle: 'प्रत्यानयन बल, स्प्रिंग संयोजन और प्रत्यास्थ स्थितिज ऊर्जा',
+    ),
+    'c11_physics_torque_rotational': (
+      title: 'बल आघूर्ण और घूर्णी गति (Torque and Rotational Motion)',
+      subtitle: 'बल आघूर्ण, जड़त्व आघूर्ण और कोणीय त्वरण समझें',
+    ),
+    'c11_physics_gravity_and_orbits': (
+      title: 'गुरुत्वाकर्षण और कक्षाएँ (Gravity and Orbits)',
+      subtitle: 'ग्रहीय कक्षाएँ, गुरुत्वीय बल और पलायन वेग मॉडल करें',
+    ),
+    'c11_physics_wave_interference': (
+      title: 'तरंग व्यतिकरण (Wave Interference)',
+      subtitle: 'रचनात्मक, विनाशी व्यतिकरण और विवर्तन पैटर्न देखें',
+    ),
+    'c11_chem_gas_properties': (
+      title: 'गैस गुणधर्म (Gas Properties)',
+      subtitle: 'बॉयल, चार्ल्स और आदर्श गैस नियम की जाँच करें',
+    ),
+    'c11_chem_states_of_matter': (
+      title: 'पदार्थ की अवस्थाएँ (States of Matter)',
+      subtitle: 'अंतराआणविक बल, प्रावस्था आरेख और त्रिक बिंदु का अध्ययन',
+    ),
+    'c11_math_calculus_grapher': (
+      title: 'कलन ग्राफ़र (Calculus Grapher)',
+      subtitle: 'f(x) बनाएँ और उसका अवकलज व समाकल लाइव देखें',
+    ),
+    'c11_math_trig_tour': (
+      title: 'त्रिकोणमिति यात्रा (Trig Tour)',
+      subtitle: 'रेडियन, इकाई वृत्त सममिति और त्रिकोणमितीय ग्राफ़',
+    ),
+    'c11_math_fourier_making_waves': (
+      title: 'फूरियर: तरंग निर्माण (Fourier: Making Waves)',
+      subtitle: 'साइन हार्मोनिक्स जोड़कर जटिल आवर्ती तरंगें बनाएँ',
+    ),
   };
 }

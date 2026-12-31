@@ -12,6 +12,7 @@ import '../../../core/widgets/glass_surface.dart';
 import '../../../core/widgets/press_scale.dart';
 import '../../../models/simulation_item.dart';
 import '../../../services/simulations_class10_seed.dart';
+import '../../../services/simulations_class9_11_seed.dart';
 import '../../../services/simulations_repository.dart';
 import '../widgets/class_selector_bar.dart';
 import 'simulation_runner_screen.dart';
@@ -94,7 +95,9 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
 
   List<SimulationItem> _mergeWithClass10(List<SimulationItem> base) {
     final byId = <String, SimulationItem>{
+      for (final item in class9SimulationsSeed) item.id: item,
       for (final item in class10SimulationsSeed) item.id: item,
+      for (final item in class11SimulationsSeed) item.id: item,
       for (final item in base) item.id: item,
     };
     return byId.values.toList()..sort((a, b) => a.order.compareTo(b.order));
@@ -258,7 +261,7 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
                       }).toList(),
                     ),
                   ),
-                  if (_selectedClass == 12)
+                  if (_allItems.any((e) => e.classLevel == _selectedClass))
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
                       child: SingleChildScrollView(
@@ -303,14 +306,14 @@ class _SimulationsHubScreenState extends State<SimulationsHubScreen> {
                         ? const Center(
                             child: CircularProgressIndicator(strokeWidth: 2.2),
                           )
-                        : _selectedClass != 12
-                            ? _buildComingSoon(context, activeSubject)
-                            : filtered.isEmpty
+                        : filtered.isEmpty
+                            ? (_typeFilter != null
                                 ? _buildEmpty(context)
-                                : ListView.separated(
-                                    key: PageStorageKey(
-                                      'sim_hub_${_selectedClass}_${_selectedSubject}_${_typeFilter?.name ?? "all"}',
-                                    ),
+                                : _buildComingSoon(context, activeSubject))
+                            : ListView.separated(
+                                key: PageStorageKey(
+                                  'sim_hub_${_selectedClass}_${_selectedSubject}_${_typeFilter?.name ?? "all"}',
+                                ),
                                     controller: _scrollController,
                                     physics: const ClampingScrollPhysics(),
                                     padding: const EdgeInsets.fromLTRB(
